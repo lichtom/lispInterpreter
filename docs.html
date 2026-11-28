@@ -47,8 +47,8 @@
   .tag.rep{background:var(--rep)} .tag.bool{background:var(--bool)}
   .block-card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:18px 22px;margin:18px 0}
   .block-card h3{margin-top:0}
-  .block-sig{font-family:"SF Mono",Menlo,Consolas,monospace;background:var(--code-bg);
-    padding:10px 14px;border-radius:6px;font-size:14px;color:#f9e2af;margin:8px 0}
+  .block-img{display:block;max-width:100%;height:auto;margin:10px 0}
+  .block-img.indent{margin-left:28px}
   .note{background:rgba(137,180,250,.1);border-left:4px solid var(--accent);padding:12px 16px;border-radius:0 6px 6px 0;margin:16px 0}
   .warn{background:rgba(249,226,175,.08);border-left:4px solid #f9e2af;padding:12px 16px;border-radius:0 6px 6px 0;margin:16px 0}
   .args{font-size:13px;color:var(--muted)}
@@ -84,7 +84,7 @@
 <main>
   <h1>Lisp 解释器扩展 · 详细文档</h1>
   <p class="lead">在 Scratch 积木中书写并运行 Lisp 代码。本文档涵盖语言语法、特殊形式、内置函数、全部积木及其工作机制。</p>
-  <p class="toc-top">扩展 ID：<code>lispInterpreter</code> · 内核：ALB.js · 平台：CCW / TurboWarp 系 Scratch 改版</p>
+  <p class="toc-top">扩展 ID：<code>lispInterpreter</code> · 内核：ALB.js · 平台：CCW 系 Scratch 改版</p>
 
   <h2 id="overview">概述</h2>
   <p>本扩展把一个完整的 Lisp 解释器（ALB 内核）嵌入 Scratch。你可以：</p>
@@ -318,21 +318,21 @@ EOF
 
   <div class="block-card">
     <h3>定义函数 <span class="tag hat">帽子</span></h3>
-    <div class="block-sig">定义 [FUNC] 参数 [PARAMS] 线程 [THREAD]</div>
+    <img class="block-img" src="defineFunc.svg" alt="定义 [FUNC] 参数 [PARAMS] 线程 [THREAD]">
     <p>帽子脚本函数的入口。<code>PARAMS</code> 与 <code>THREAD</code> 是注入参数（<code>ccw_hat_parameter</code>），由运行时在调用时填入，无需手动填写。帽子下接 Scratch 脚本作为函数体，通常以 <code>返回值</code> 积木结束。</p>
     <p class="args">FUNC：函数名（默认 myFunc） · PARAMS：参数 JSON（注入） · THREAD：调用方线程 ID（注入，并存为 ALB 变量 <code>__thread__</code>）</p>
   </div>
 
   <div class="block-card">
     <h3>注册函数（帽子脚本） <span class="tag cmd">命令</span></h3>
-    <div class="block-sig">注册函数 [FUNC] 参数 [PARAMS] [RETURN]</div>
+    <img class="block-img" src="registerFunc.svg" alt="注册函数 [FUNC] 参数 [PARAMS] [RETURN]">
     <p>把函数名注册到解释器，使其可被调用。<strong>仅注册，不预跑帽子</strong>；函数体在被调用时才异步执行。参数名按位置注入。</p>
     <p class="args">PARAMS：参数名 JSON 数组，如 <code>["x","y"]</code> · RETURN：有返回值 / 无返回值</p>
   </div>
 
   <div class="block-card">
     <h3>注册函数（ALB 代码） <span class="tag cmd">命令</span></h3>
-    <div class="block-sig">注册函数 [FUNC] 参数 [PARAMS] 代码 [CODE]</div>
+    <img class="block-img" src="registerCode.svg" alt="注册函数 [FUNC] 参数 [PARAMS] 代码 [CODE]">
     <p>函数体直接是 Lisp 代码。调用时<strong>同步执行</strong>代码并返回结果，不触发帽子、无需等待。适合纯计算函数。</p>
     <p class="args">CODE：Lisp 代码，如 <code>(+ x y)</code> · PARAMS：<code>["x","y"]</code></p>
     <pre><code>注册函数 [add] 参数 ["x","y"] 代码 [(+ x y)]
@@ -341,7 +341,7 @@ EOF
 
   <div class="block-card">
     <h3>运行代码 <span class="tag cmd">命令</span></h3>
-    <div class="block-sig">运行 [CODE] 附带变量 [VARS] 线程 [THREAD] [ASYNC]</div>
+    <img class="block-img" src="runCode.svg" alt="运行 [CODE] 附带变量 [VARS] 线程 [THREAD] [ASYNC]">
     <p>执行一段 Lisp 代码。<code>VARS</code> 是 JSON 对象，运行前注入为变量。<code>ASYNC</code> 控制等待行为：</p>
     <ul class="tight">
       <li><strong>等待完成</strong>：异步轮询等待代码中触发的函数帽子跑完（可被停止按钮中断），结束后捕获返回值；</li>
@@ -352,7 +352,7 @@ EOF
 
   <div class="block-card">
     <h3>表达式 <span class="tag rep">报告</span></h3>
-    <div class="block-sig">表达式 [EXPR] 线程 [THREAD]</div>
+    <img class="block-img" src="expr.svg" alt="表达式 [EXPR] 线程 [THREAD]">
     <p>求值一个表达式并返回结果。若表达式含函数调用（触发帽子），会<strong>异步等待</strong>帽子完成并返回捕获的返回值；纯表达式则同步返回。</p>
     <pre><code>(表达式 [(+ 1 2)])        ; 3
 (表达式 [(add 3 4)])      ; 7（add 为已注册函数）</code></pre>
@@ -360,61 +360,61 @@ EOF
 
   <div class="block-card">
     <h3>返回值 <span class="tag cmd">命令 · 终止</span></h3>
-    <div class="block-sig">返回值 [VALUE]</div>
+    <img class="block-img" src="returns.svg" alt="返回值 [VALUE]">
     <p>用在帽子脚本中：把值存入返回值表并<strong>停止当前脚本</strong>（终止积木）。调用方等待结束后即可读到该值。数字自动转为数值，否则为字符串。</p>
   </div>
 
   <div class="block-card">
     <h3>创建线程 <span class="tag rep">报告</span></h3>
-    <div class="block-sig">创建线程</div>
+    <img class="block-img" src="createThread.svg" alt="创建线程">
     <p>新建一个独立解释器实例（复制主环境），返回线程 ID <code>thread_N</code>。各线程变量/函数互不干扰。</p>
   </div>
 
   <div class="block-card">
     <h3>线程正在运行? <span class="tag bool">布尔</span></h3>
-    <div class="block-sig">线程 [THREAD] 正在运行?</div>
+    <img class="block-img" src="isThreadRunning.svg" alt="线程 [THREAD] 正在运行?">
     <p>查询某线程是否正在运行。运行积木开始时置真，等待结束/项目停止时置假。配合「直接运行」模式轮询使用。</p>
   </div>
 
   <div class="block-card">
     <h3>函数的返回值 <span class="tag rep">报告</span></h3>
-    <div class="block-sig">函数 [FUNC] 的返回值</div>
+    <img class="block-img" src="funcReturn.svg" alt="函数 [FUNC] 的返回值">
     <p>读取某函数最近一次调用捕获的返回值。需函数已执行完成（等待完成模式，或轮询运行态结束后）。</p>
   </div>
 
   <div class="block-card">
     <h3>线程的返回值 <span class="tag rep">报告</span></h3>
-    <div class="block-sig">线程 [THREAD] 的返回值</div>
+    <img class="block-img" src="threadReturn.svg" alt="线程 [THREAD] 的返回值">
     <p>读取某线程最近一次运行捕获的返回值。</p>
   </div>
 
   <div class="block-card">
     <h3>线程的所有变量 <span class="tag rep">报告</span></h3>
-    <div class="block-sig">线程 [THREAD] 的所有变量</div>
+    <img class="block-img" src="threadVars.svg" alt="线程 [THREAD] 的所有变量">
     <p>返回 JSON 对象 <code>{变量名: 值}</code>，<strong>不含函数</strong>。值经转换为 JS（数字/字符串/数组/对象）。THREAD 留空读主解释器。</p>
   </div>
 
   <div class="block-card">
     <h3>线程的所有函数 <span class="tag rep">报告</span></h3>
-    <div class="block-sig">线程 [THREAD] 的所有函数</div>
+    <img class="block-img" src="threadFuncs.svg" alt="线程 [THREAD] 的所有函数">
     <p>返回函数名 JSON 数组，含内置函数与自定义函数。</p>
   </div>
 
   <div class="block-card">
     <h3>代码检查 <span class="tag bool">布尔</span></h3>
-    <div class="block-sig">代码 [CODE] [MODE] 是否出现问题?</div>
+    <img class="block-img" src="isHasError.svg" alt="代码 [CODE] [MODE] 是否出现问题?">
     <p>检查代码是否有问题。<code>MODE</code>：语法（仅解析）/ 实际运行（复制环境后试跑）。返回布尔。</p>
   </div>
 
   <div class="block-card">
     <h3>设置运行时报错 <span class="tag cmd">命令</span></h3>
-    <div class="block-sig">设置运行时报错 [MODE]</div>
+    <img class="block-img" src="setRunErrorPrint.svg" alt="设置运行时报错 [MODE]">
     <p><code>MODE</code>：报错并退出（把错误输出到控制台）/ 不报错（静默）。</p>
   </div>
 
   <div class="block-card">
     <h3>设置循环溢出 <span class="tag cmd">命令</span></h3>
-    <div class="block-sig">设置循环 [TIMES] 次溢出</div>
+    <img class="block-img" src="setRepeatMax.svg" alt="设置循环 [TIMES] 次溢出">
     <p>设置 while / for-i 的最大迭代次数（默认 10000），超过抛 LoopLimitError。</p>
   </div>
 
@@ -443,11 +443,12 @@ EOF
     <li>调用方等待帽子线程结束后，自动把值捕获到 <strong>函数 meta.returnValue</strong> 与 <strong>线程结果</strong>；</li>
     <li>用 <code>函数 [FUNC] 的返回值</code> 或 <code>线程 [THREAD] 的返回值</code> 取出。</li>
   </ol>
-  <pre><code>定义 [greet] 参数 [PARAMS] 线程 [THREAD]
-    返回值 [(str "你好, " name)]
-
-运行 [(greet)] 附带变量 {"name":"世界"} [等待完成]
-说 (函数 [greet] 的返回值)     ; 你好, 世界</code></pre>
+  <p>帽子脚本（函数名填 <code>greet</code>，返回值填 <code>(str "你好, " name)</code>）：</p>
+  <img class="block-img" src="defineFunc.svg" alt="定义 [greet] 参数 [PARAMS] 线程 [THREAD]">
+  <img class="block-img indent" src="returns.svg" alt="返回值 [(str &quot;你好, &quot; name)]">
+  <p>调用方（附带变量填 <code>{"name":"世界"}</code>，选「等待完成」，结果为 <code>你好, 世界</code>）：</p>
+  <img class="block-img" src="runCode.svg" alt="运行 [(greet)] 附带变量 {&quot;name&quot;:&quot;世界&quot;} [等待完成]">
+  <img class="block-img" src="funcReturn.svg" alt="说 (函数 [greet] 的返回值)">
 
   <h2 id="examples">完整示例</h2>
   <h3>示例 1：阶乘（ALB 代码函数）</h3>
