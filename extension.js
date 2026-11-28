@@ -271,7 +271,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.threadResult': '线程 [THREAD] 的返回值',
     'block.threadVars': '线程 [THREAD] 的所有变量',
     'block.threadFuncs': '线程 [THREAD] 的所有函数',
-    'block.evalExpr': '表达式 [EXPR] 线程 [THREAD]',
+    'block.evalExpr': '表达式 [EXPR] 附带变量 [VARS] 线程 [THREAD]',
     'block.createThread': '创建线程',
     'block.checkCode': '代码 [CODE] [MODE] 是否出现问题?',
     'block.setErrorMode': '设置运行时报错 [MODE]',
@@ -300,7 +300,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.threadResult': 'return value of thread [THREAD]',
     'block.threadVars': 'all variables of thread [THREAD]',
     'block.threadFuncs': 'all functions of thread [THREAD]',
-    'block.evalExpr': 'expression [EXPR] thread [THREAD]',
+    'block.evalExpr': 'expression [EXPR] with vars [VARS] thread [THREAD]',
     'block.createThread': 'create thread',
     'block.checkCode': 'code [CODE] [MODE] has problem?',
     'block.setErrorMode': 'set runtime error [MODE]',
@@ -687,6 +687,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
             text: translate('block.evalExpr'),
             arguments: {
               EXPR: { type: ArgumentType.STRING, defaultValue: '(+ 1 2)' },
+              VARS: { type: ArgumentType.STRING, defaultValue: '{}' },
             }
           },
           {
@@ -940,12 +941,14 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       this._stopped = false; // 用户主动执行，清除停止标志
       this._syncHatFunctions();
       const expr = Cast.toString(args.EXPR);
+      const vars = Cast.toString(args.VARS);
       const threadId = Cast.toString(args.THREAD) || util.thread?.topBlock || ('__tmp_' + Math.random());
       this._currentThreadId = threadId; // 供函数调用触发帽子时注入THREAD参数
       const alb = this._getThread(threadId);
       this._pendingHatThreads = [];
       let result;
       try {
+        injectVars(alb, vars);
         result = alb.eval(expr); // 函数调用异步触发帽子，线程纳入_pendingHatThreads
       } catch (e) {
         if (_errorMode === 'report') logToConsole('表达式出错: ' + e.message);
