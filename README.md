@@ -60,15 +60,19 @@
 
 ## 安装
 
-本扩展为自定义扩展（`extension.js`，扩展 ID `lispInterpreter`）。在 CCW / 支持自定义扩展的 Scratch 改版中，通过「加载自定义扩展」选择本目录的 `extension.js` 即可。
+本扩展为自定义扩展（`src/extension.js`，扩展 ID `lispInterpreter`）。在 CCW / 支持自定义扩展的 Scratch 改版中，通过「加载自定义扩展」选择 `src` 目录的 `extension.js` 即可。
 
 ## 目录结构
 
 ```
 lispInterpreter/
-├── extension.js   # 扩展本体（ALB 内核 + Scratch 积木）
-├── README.md      # 本简介
-└── docs.html      # 详细文档（语法 / 函数 / 积木）
+├── src/
+│   ├── extension.js   # 扩展本体（ALB 内核 + Scratch 积木）
+│   └── alb.js         # ALB 语言纯 JS 解释器内核
+├── images/            # 积木截图与演示图片
+├── index.html         # 扩展介绍页
+├── README.md          # 本简介
+└── docs.html          # 详细文档（语法 / 函数 / 积木）
 ```
 
 ## 许可
