@@ -748,11 +748,11 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
             blockType: BlockType.LABEL,
             text: translate('label.advanced'),
           },
-          // 高级返回值：填 JSON，存入 ALB 对象（列表/字典/向量）
+          // 高级：JSON 转 ALB 对象报告积木（可嵌入返回值等输入框）
           {
             opcode: 'returnList',
-            blockType: BlockType.COMMAND,
-            isTerminal: true,
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
             text: translate('block.returnList'),
             arguments: {
               LIST: { type: ArgumentType.STRING, defaultValue: '[1,2,3]' },
@@ -760,8 +760,8 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
           },
           {
             opcode: 'returnMap',
-            blockType: BlockType.COMMAND,
-            isTerminal: true,
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
             text: translate('block.returnMap'),
             arguments: {
               MAP: { type: ArgumentType.STRING, defaultValue: '{"a":1}' },
@@ -769,8 +769,8 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
           },
           {
             opcode: 'returnVector',
-            blockType: BlockType.COMMAND,
-            isTerminal: true,
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
             text: translate('block.returnVector'),
             arguments: {
               VECTOR: { type: ArgumentType.STRING, defaultValue: '[1,2,3]' },
@@ -895,52 +895,38 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       }
     }
 
-    // ========== 高级返回值：存入 ALB 对象并停止脚本（供 Lisp 侧直接使用列表/字典/向量） ==========
-    _storeReturnAlb(util, val) {
-      const topBlock = util.thread?.topBlock;
-      if (topBlock) {
-        this.returnMap[topBlock] = val;
-        debugLog('高级返回值积木 topBlock=' + topBlock + ' 存入ALB值=' + fmt(val) + '，停止当前脚本');
-        util.stopThisScript();
-      } else {
-        debugLog('⚠ 高级返回值积木：util.thread.topBlock不存在，无法存值');
-      }
-    }
-
-    returnList(args, util) {
-      let val = ALBInternal.NIL;
+    // ========== 高级：JSON 转 ALB 对象报告积木（点击返回内容，可嵌入返回值输入框，供 Lisp 侧直接使用） ==========
+    returnList(args) {
       try {
         const arr = JSON.parse(Cast.toString(args.LIST));
         if (!Array.isArray(arr)) throw new Error('需要 JSON 数组');
-        val = ALBInternal.vList(arr.map(ALBInternal.jsToAlb));
+        return ALBInternal.vList(arr.map(ALBInternal.jsToAlb));
       } catch (e) {
-        if (_errorMode === 'report') logToConsole('列表返回值出错: ' + e.message);
+        if (_errorMode === 'report') logToConsole('列表积木出错: ' + e.message);
+        return ALBInternal.NIL;
       }
-      this._storeReturnAlb(util, val);
     }
 
-    returnMap(args, util) {
-      let val = ALBInternal.NIL;
+    returnMap(args) {
       try {
         const obj = JSON.parse(Cast.toString(args.MAP));
         if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('需要 JSON 对象');
-        val = ALBInternal.jsToAlb(obj);
+        return ALBInternal.jsToAlb(obj);
       } catch (e) {
-        if (_errorMode === 'report') logToConsole('字典返回值出错: ' + e.message);
+        if (_errorMode === 'report') logToConsole('字典积木出错: ' + e.message);
+        return ALBInternal.NIL;
       }
-      this._storeReturnAlb(util, val);
     }
 
-    returnVector(args, util) {
-      let val = ALBInternal.NIL;
+    returnVector(args) {
       try {
         const arr = JSON.parse(Cast.toString(args.VECTOR));
         if (!Array.isArray(arr)) throw new Error('需要 JSON 数组');
-        val = { k: 'vector', vec: arr.map(ALBInternal.jsToAlb) };
+        return { k: 'vector', vec: arr.map(ALBInternal.jsToAlb) };
       } catch (e) {
-        if (_errorMode === 'report') logToConsole('向量返回值出错: ' + e.message);
+        if (_errorMode === 'report') logToConsole('向量积木出错: ' + e.message);
+        return ALBInternal.NIL;
       }
-      this._storeReturnAlb(util, val);
     }
 
     // 返回值展示：ALB 对象转为 JSON 字符串，其余原样返回
