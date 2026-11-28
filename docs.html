@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="zh-cn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lisp 解释器扩展 · 详细文档</title>
+<style>
+  :root{
+    --bg:#1e1e2e; --panel:#27273a; --panel2:#2f2f45; --text:#e6e6f0;
+    --muted:#a6a6c0; --accent:#89b4fa; --accent2:#a6e3a1; --border:#3a3a52;
+    --code-bg:#181825; --hat:#cc6666; --cmd:#4c97ff; --rep:#5cb1d6; --bool:#59c059;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--text);line-height:1.7;font-size:15px}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .layout{display:flex;min-height:100vh}
+  nav{width:250px;flex-shrink:0;background:var(--panel);border-right:1px solid var(--border);
+    padding:24px 18px;position:sticky;top:0;height:100vh;overflow-y:auto}
+  nav h2{font-size:16px;margin:0 0 4px;color:var(--accent)}
+  nav .sub{font-size:12px;color:var(--muted);margin-bottom:18px}
+  nav ul{list-style:none;padding:0;margin:0}
+  nav li{margin:2px 0}
+  nav li a{display:block;padding:5px 10px;border-radius:6px;color:var(--text);font-size:13.5px}
+  nav li a:hover{background:var(--panel2);text-decoration:none}
+  nav li.group{margin-top:14px;font-size:11px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;padding-left:10px}
+  main{flex:1;min-width:0;padding:40px 56px;max-width:1000px}
+  h1{font-size:30px;margin:0 0 8px;border-bottom:2px solid var(--border);padding-bottom:14px}
+  h2{font-size:23px;margin:46px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--border);color:var(--accent)}
+  h3{font-size:18px;margin:28px 0 10px;color:var(--accent2)}
+  h4{font-size:15px;margin:18px 0 8px}
+  p{margin:10px 0}
+  code{font-family:"SF Mono",Menlo,Consolas,"Courier New",monospace;background:var(--code-bg);
+    padding:2px 6px;border-radius:4px;font-size:13px;color:#f9e2af}
+  pre{background:var(--code-bg);border:1px solid var(--border);border-radius:8px;padding:16px 18px;
+    overflow-x:auto;margin:14px 0}
+  pre code{background:none;padding:0;color:#cdd6f4;font-size:13px;line-height:1.6}
+  table{border-collapse:collapse;width:100%;margin:16px 0;font-size:13.5px}
+  th,td{border:1px solid var(--border);padding:8px 12px;text-align:left;vertical-align:top}
+  th{background:var(--panel2);color:var(--accent);font-weight:600}
+  tr:nth-child(even) td{background:rgba(255,255,255,.02)}
+  td code{white-space:nowrap}
+  .lead{font-size:16px;color:var(--muted)}
+  .tag{display:inline-block;padding:1px 9px;border-radius:10px;font-size:11.5px;font-weight:600;color:#fff;vertical-align:middle}
+  .tag.hat{background:var(--hat)} .tag.cmd{background:var(--cmd)}
+  .tag.rep{background:var(--rep)} .tag.bool{background:var(--bool)}
+  .block-card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:18px 22px;margin:18px 0}
+  .block-card h3{margin-top:0}
+  .block-sig{font-family:"SF Mono",Menlo,Consolas,monospace;background:var(--code-bg);
+    padding:10px 14px;border-radius:6px;font-size:14px;color:#f9e2af;margin:8px 0}
+  .note{background:rgba(137,180,250,.1);border-left:4px solid var(--accent);padding:12px 16px;border-radius:0 6px 6px 0;margin:16px 0}
+  .warn{background:rgba(249,226,175,.08);border-left:4px solid #f9e2af;padding:12px 16px;border-radius:0 6px 6px 0;margin:16px 0}
+  .args{font-size:13px;color:var(--muted)}
+  ul.tight li{margin:3px 0}
+  .toc-top{font-size:13px;color:var(--muted)}
+  footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--border);color:var(--muted);font-size:13px}
+  @media(max-width:820px){nav{display:none}main{padding:24px}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+  <h2>Lisp 解释器</h2>
+  <div class="sub">lispInterpreter · 详细文档</div>
+  <ul>
+    <li><a href="#overview">概述</a></li>
+    <li><a href="#install">安装与加载</a></li>
+    <li class="group">语言</li>
+    <li><a href="#syntax">语法基础</a></li>
+    <li><a href="#literals">字面量与数据类型</a></li>
+    <li><a href="#special">特殊形式</a></li>
+    <li><a href="#builtins">内置函数</a></li>
+    <li class="group">扩展</li>
+    <li><a href="#blocks">积木详解</a></li>
+    <li><a href="#funcmodel">函数定义模型</a></li>
+    <li><a href="#threadmodel">线程模型</a></li>
+    <li><a href="#return">返回值机制</a></li>
+    <li class="group">实践</li>
+    <li><a href="#examples">完整示例</a></li>
+    <li><a href="#faq">常见问题</a></li>
+  </ul>
+</nav>
+<main>
+  <h1>Lisp 解释器扩展 · 详细文档</h1>
+  <p class="lead">在 Scratch 积木中书写并运行 Lisp 代码。本文档涵盖语言语法、特殊形式、内置函数、全部积木及其工作机制。</p>
+  <p class="toc-top">扩展 ID：<code>lispInterpreter</code> · 内核：ALB.js · 平台：CCW / TurboWarp 系 Scratch 改版</p>
+
+  <h2 id="overview">概述</h2>
+  <p>本扩展把一个完整的 Lisp 解释器（ALB 内核）嵌入 Scratch。你可以：</p>
+  <ul class="tight">
+    <li>用 <code>运行</code> / <code>表达式</code> 积木直接执行 Lisp 代码并取得结果；</li>
+    <li>用两种方式定义函数：<strong>帽子脚本函数</strong>（函数体是 Scratch 脚本）与 <strong>ALB 代码函数</strong>（函数体是 Lisp 代码）；</li>
+    <li>创建多个独立的解释器线程，各自拥有变量与函数；</li>
+    <li>查询线程运行状态、变量、函数与返回值；</li>
+    <li>把 Scratch 变量以 JSON 注入 Lisp 环境。</li>
+  </ul>
+  <div class="note">Lisp 代码写在积木的文本输入框里，例如 <code>(+ 1 2)</code>。前缀括号表达式是 Lisp 的核心形式：<code>(函数 参数1 参数2 ...)</code>。</div>
+
+  <h2 id="install">安装与加载</h2>
+  <p>本扩展是自定义扩展，本体为 <code>extension.js</code>。在支持自定义扩展的 Scratch 改版（如 CCW）中：</p>
+  <ol>
+    <li>打开扩展库，选择「加载自定义扩展 / 从文件加载」；</li>
+    <li>选择本目录下的 <code>extension.js</code>；</li>
+    <li>加载后即可在积木区看到「Lisp 解释器」分类。</li>
+  </ol>
+  <div class="warn">部分平台加载自定义扩展需要先登录账号。扩展 ID 必须唯一，避免与其它扩展冲突。</div>
+
+  <h2 id="syntax">语法基础</h2>
+  <h3>表达式与求值</h3>
+  <p>Lisp 代码由表达式组成。原子（数字、字符串、符号）求值为自身或环境绑定；列表 <code>(head ...)</code> 中 <code>head</code> 是特殊形式名或函数，其余为参数。</p>
+  <pre><code>(+ 1 2)            ; =&gt; 3
+(let x 10)         ; 绑定 x = 10
+(* x x)            ; =&gt; 100
+(print "hello")    ; 输出 hello</code></pre>
+  <h3>注释</h3>
+  <p>分号 <code>;</code> 到行尾为注释。</p>
+  <pre><code>; 这是整行注释
+(+ 1 2)  ; 行尾注释</code></pre>
+  <h3>引用与准引用</h3>
+  <table>
+    <tr><th>写法</th><th>等价</th><th>说明</th></tr>
+    <tr><td><code>'x</code></td><td><code>(quote x)</code></td><td>不求值，原样返回</td></tr>
+    <tr><td><code>`(a b)</code></td><td><code>(quasiquote (a b))</code></td><td>模板，内部可插值</td></tr>
+    <tr><td><code>,x</code></td><td><code>(unquote x)</code></td><td>准引用内求值 x</td></tr>
+    <tr><td><code>,@xs</code></td><td><code>(unquote-splicing xs)</code></td><td>准引用内展开列表</td></tr>
+  </table>
+  <pre><code>'(1 2 3)                 ; =&gt; (1 2 3) 列表本身
+(let x 5)
+`(a ,x c)                ; =&gt; (a 5 c)
+`(a ,@(list 1 2) b)      ; =&gt; (a 1 2 b)</code></pre>
+
+  <h2 id="literals">字面量与数据类型</h2>
+  <table>
+    <tr><th>类型</th><th>写法</th><th>说明</th></tr>
+    <tr><td>数字</td><td><code>42</code> <code>3.14</code> <code>0xFF</code> <code>1e3</code> <code>inf</code> <code>nan</code></td><td>十进制、十六进制、科学计数、无穷/非数</td></tr>
+    <tr><td>字符串</td><td><code>"hello"</code></td><td>双引号，支持转义 <code>\n \t \r \\ \"</code></td></tr>
+    <tr><td>插值字符串</td><td><code>`hi ${name}</code></td><td>反引号包裹，<code>${表达式}</code> 求值拼接</td></tr>
+    <tr><td>多行字符串</td><td><code>&lt;&lt;EOF ... EOF</code></td><td>heredoc，直到单独一行的结束标记</td></tr>
+    <tr><td>符号</td><td><code>x</code> <code>my-var</code> <code>+</code></td><td>裸 token，求值时查环境绑定</td></tr>
+    <tr><td>关键字</td><td><code>:name</code></td><td>冒号前缀，用于函数关键字参数</td></tr>
+    <tr><td>列表</td><td><code>(list 1 2 3)</code> / <code>'(1 2 3)</code></td><td>有序序列</td></tr>
+    <tr><td>向量</td><td><code>(vector 1 2 3)</code></td><td>显示为 <code>#[1 2 3]</code></td></tr>
+    <tr><td>字典</td><td><code>(dict "a" 1 "b" 2)</code></td><td>键值对，显示为 <code>{a: 1, b: 2}</code></td></tr>
+    <tr><td>结构体</td><td><code>(struct Point (x y))</code></td><td>自定义类型，见特殊形式</td></tr>
+    <tr><td>空值</td><td><code>nil</code></td><td>逻辑假，转为 JS 的 null</td></tr>
+  </table>
+  <h3>真值规则</h3>
+  <p>以下视为<strong>假</strong>：<code>nil</code>、数字 <code>0</code>、空字符串、空字典、空向量；其余皆为<strong>真</strong>。</p>
+  <h3>插值与多行示例</h3>
+  <pre><code>(let name "世界")
+(print `你好, ${name}!)        ; 你好, 世界!
+(print `1+1=${(+ 1 2)})        ; 1+1=2
+
+(let text &lt;&lt;EOF
+第一行
+第二行
+EOF
+)
+(print text)</code></pre>
+
+  <h2 id="special">特殊形式</h2>
+  <p>特殊形式由内核直接处理（不是普通函数），控制求值方式与作用域。</p>
+
+  <h3>绑定与定义</h3>
+  <table>
+    <tr><th>形式</th><th>说明</th></tr>
+    <tr><td><code>(let name value)</code></td><td>在当前环境绑定变量</td></tr>
+    <tr><td><code>(let name (params) =&gt; body)</code></td><td>函数简写定义</td></tr>
+    <tr><td><code>(def name value)</code></td><td>等价于 let</td></tr>
+    <tr><td><code>(define name value)</code></td><td>定义变量</td></tr>
+    <tr><td><code>(define (name params...) body...)</code></td><td>定义函数</td></tr>
+    <tr><td><code>(const name value)</code></td><td>定义常量（不可修改）</td></tr>
+    <tr><td><code>(set name value)</code></td><td>修改已有绑定</td></tr>
+    <tr><td><code>(+= name v)</code> <code>-=</code> <code>*=</code> <code>/=</code></td><td>自增/自减/自乘/自除（+= 支持字符串拼接）</td></tr>
+    <tr><td><code>(let* ((a 1) (b 2)) body...)</code></td><td>顺序局部绑定（后者可见前者）</td></tr>
+    <tr><td><code>(letrec ((f ...) ...) body...)</code></td><td>递归局部绑定</td></tr>
+  </table>
+  <pre><code>(let x 5)
+(define (square n) (* n n))
+(square x)                 ; =&gt; 25
+(let f (n) =&gt; (* n n))     ; 函数简写
+(const PI 3.14159)
+(let* ((a 2) (b (* a 3))) b)   ; =&gt; 6</code></pre>
+
+  <h3>函数与宏</h3>
+  <table>
+    <tr><th>形式</th><th>说明</th></tr>
+    <tr><td><code>(func name params... body...)</code></td><td>具名函数</td></tr>
+    <tr><td><code>(func (params...) body...)</code></td><td>匿名函数（lambda）</td></tr>
+    <tr><td><code>(defmacro name (params) body)</code></td><td>定义宏（展开期求值）</td></tr>
+    <tr><td><code>(export name...)</code></td><td>导出符号</td></tr>
+  </table>
+  <p>参数列表支持 <code>&amp;rest rest</code>（剩余参数）与 <code>:key default</code>（关键字参数）。函数体首行字符串可作文档字符串。</p>
+  <pre><code>(func add (a b) (+ a b))
+(add 3 4)                          ; =&gt; 7
+(map (func (x) (* x x)) (list 1 2 3))   ; =&gt; (1 4 9)
+(func greet (name :greeting "你好") (str greeting ", " name))</code></pre>
+
+  <h3>条件与循环</h3>
+  <table>
+    <tr><th>形式</th><th>说明</th></tr>
+    <tr><td><code>(if cond then else)</code></td><td>条件分支</td></tr>
+    <tr><td><code>(when cond body...)</code></td><td>条件为真时执行多句</td></tr>
+    <tr><td><code>(cond (test expr...) ... (else expr...))</code></td><td>多分支</td></tr>
+    <tr><td><code>(while cond body...)</code></td><td>当型循环</td></tr>
+    <tr><td><code>(for-i (var init cond step) body...)</code></td><td>计数循环</td></tr>
+    <tr><td><code>(do body...)</code></td><td>顺序执行多句，返回最后一句</td></tr>
+    <tr><td><code>(break)</code></td><td>跳出当前循环</td></tr>
+  </table>
+  <pre><code>(if (&gt; x 0) "正" "非正")
+(cond ((&lt; x 0) "负") ((== x 0) "零") (else "正"))
+(for-i (i 0 (&lt; i 5) (+= i 1)) (print i))   ; 打印 0..4
+(while (&lt; n 10) (+= n 1))</code></pre>
+  <div class="warn">循环受「设置循环 N 次溢出」上限保护，超过上限抛出 LoopLimitError，防止死循环卡死。</div>
+
+  <h3>模式匹配与异常</h3>
+  <table>
+    <tr><th>形式</th><th>说明</th></tr>
+    <tr><td><code>(match val pattern expr ...)</code></td><td>按模式匹配并绑定，无匹配抛 MatchError</td></tr>
+    <tr><td><code>(try body (catch e body...) (finally body...))</code></td><td>异常捕获与最终处理</td></tr>
+  </table>
+  <pre><code>(match (list 1 2)
+  (list a b) (+ a b))        ; =&gt; 3
+
+(try
+  (/ 1 0)
+  (catch e (print (map-get e "message")))
+  (finally (print "done")))</code></pre>
+
+  <h3>结构体</h3>
+  <p><code>(struct Name (field1 field2 ...))</code> 自动生成：构造器 <code>Name</code>、类型谓词 <code>Name?</code>、字段访问器 <code>Name-field</code>。</p>
+  <pre><code>(struct Point (x y))
+(let p (Point 3 4))
+(Point-x p)        ; =&gt; 3
+(Point? p)         ; =&gt; 1</code></pre>
+
+  <h2 id="builtins">内置函数</h2>
+  <p>内核注册了 55+ 内置函数（均为常量绑定）。按类别列出：</p>
+
+  <h3>算术与数学</h3>
+  <table>
+    <tr><th>函数</th><th>说明</th><th>示例</th></tr>
+    <tr><td><code>+</code></td><td>求和；含字符串时拼接</td><td><code>(+ 1 2 3)</code> → 6</td></tr>
+    <tr><td><code>-</code></td><td>差；单参取负</td><td><code>(- 10 3)</code> → 7</td></tr>
+    <tr><td><code>*</code></td><td>积</td><td><code>(* 2 3)</code> → 6</td></tr>
+    <tr><td><code>/</code></td><td>商（除零报错）</td><td><code>(/ 10 2)</code> → 5</td></tr>
+    <tr><td><code>%</code></td><td>取模</td><td><code>(% 10 3)</code> → 1</td></tr>
+    <tr><td><code>^</code></td><td>幂</td><td><code>(^ 2 8)</code> → 256</td></tr>
+    <tr><td><code>sqrt abs floor ceil round</code></td><td>平方根/绝对值/下取整/上取整/四舍五入</td><td><code>(sqrt 16)</code> → 4</td></tr>
+    <tr><td><code>sin cos tan</code></td><td>三角函数（弧度）</td><td><code>(sin 0)</code> → 0</td></tr>
+    <tr><td><code>min max</code></td><td>最小/最大值</td><td><code>(max 1 5 3)</code> → 5</td></tr>
+    <tr><td><code>random</code></td><td>[0,1) 随机小数</td><td><code>(random)</code></td></tr>
+    <tr><td><code>random-int</code></td><td>随机整数 [min,max)</td><td><code>(random-int 1 10)</code></td></tr>
+  </table>
+
+  <h3>比较与逻辑</h3>
+  <table>
+    <tr><th>函数</th><th>说明</th></tr>
+    <tr><td><code>== !=</code></td><td>按字符串表示判等/不等，返回 1/0</td></tr>
+    <tr><td><code>&lt; &gt; &lt;= &gt;=</code></td><td>数值比较，返回 1/0</td></tr>
+    <tr><td><code>and or not</code></td><td>逻辑与/或/非，返回 1/0</td></tr>
+  </table>
+
+  <h3>列表</h3>
+  <table>
+    <tr><th>函数</th><th>说明</th><th>示例</th></tr>
+    <tr><td><code>list</code></td><td>构造列表（特殊形式）</td><td><code>(list 1 2 3)</code></td></tr>
+    <tr><td><code>car</code></td><td>首元素</td><td><code>(car '(1 2 3))</code> → 1</td></tr>
+    <tr><td><code>cdr</code></td><td>除首元素外的列表</td><td><code>(cdr '(1 2 3))</code> → (2 3)</td></tr>
+    <tr><td><code>cons</code></td><td>把元素加到列表头部</td><td><code>(cons 0 '(1 2))</code> → (0 1 2)</td></tr>
+    <tr><td><code>nth</code></td><td>按下标取元素（0 起）</td><td><code>(nth '(a b c) 1)</code> → b</td></tr>
+    <tr><td><code>push</code></td><td>追加到末尾（返回新列表）</td><td><code>(push '(1 2) 3)</code> → (1 2 3)</td></tr>
+    <tr><td><code>range</code></td><td>生成区间列表</td><td><code>(range 0 5)</code> → (0 1 2 3 4)</td></tr>
+    <tr><td><code>len</code></td><td>长度（字符串/列表/字典/向量/结构体）</td><td><code>(len '(1 2 3))</code> → 3</td></tr>
+  </table>
+
+  <h3>字符串</h3>
+  <table>
+    <tr><th>函数</th><th>说明</th></tr>
+    <tr><td><code>str</code></td><td>拼接为字符串</td></tr>
+    <tr><td><code>num</code></td><td>解析为数字</td></tr>
+    <tr><td><code>substr</code></td><td>子串 <code>(substr s start [len])</code></td></tr>
+    <tr><td><code>str-split</code></td><td>按分隔符切分为列表</td></tr>
+    <tr><td><code>str-join</code></td><td>用分隔符连接列表</td></tr>
+    <tr><td><code>str-lower str-upper str-trim</code></td><td>转小写/大写/去首尾空白</td></tr>
+    <tr><td><code>str-find</code></td><td>查找子串位置（无则 -1）</td></tr>
+    <tr><td><code>str-replace</code></td><td>替换全部子串</td></tr>
+  </table>
+
+  <h3>高阶函数</h3>
+  <table>
+    <tr><th>函数</th><th>说明</th><th>示例</th></tr>
+    <tr><td><code>map</code></td><td>对列表逐项调用函数</td><td><code>(map (func (x) (* x 2)) '(1 2 3))</code> → (2 4 6)</td></tr>
+    <tr><td><code>filter</code></td><td>保留使函数为真的项</td><td><code>(filter (func (x) (&gt; x 1)) '(1 2 3))</code> → (2 3)</td></tr>
+    <tr><td><code>fold</code></td><td>折叠 <code>(fold f list init)</code></td><td><code>(fold + '(1 2 3) 0)</code> → 6</td></tr>
+  </table>
+
+  <h3>字典 / 向量 / JSON / 其它</h3>
+  <table>
+    <tr><th>函数</th><th>说明</th></tr>
+    <tr><td><code>dict</code></td><td>构造字典 <code>(dict "k" v ...)</code></td></tr>
+    <tr><td><code>map-get</code></td><td>取键值 <code>(map-get d "k")</code></td></tr>
+    <tr><td><code>map-set</code></td><td>设键值（返回新字典）</td></tr>
+    <tr><td><code>vector</code></td><td>构造向量</td></tr>
+    <tr><td><code>json-parse</code></td><td>JSON 字符串 → Lisp 值</td></tr>
+    <tr><td><code>json-serialize</code></td><td>Lisp 值 → JSON 字符串</td></tr>
+    <tr><td><code>type</code></td><td>返回类型名（num/str/list/map/vector/sym/nil/结构体名）</td></tr>
+    <tr><td><code>print prints</code></td><td>输出（扩展捕获到控制台积木）</td></tr>
+    <tr><td><code>error</code></td><td>抛出错误</td></tr>
+    <tr><td><code>assert</code></td><td>断言，假则抛 AssertionError</td></tr>
+    <tr><td><code>time-now-ms</code></td><td>当前毫秒时间戳</td></tr>
+    <tr><td><code>break</code></td><td>跳出循环</td></tr>
+  </table>
+
+  <h2 id="blocks">积木详解</h2>
+  <p>扩展共 15 个积木。类型标记：<span class="tag hat">帽子</span> <span class="tag cmd">命令</span> <span class="tag rep">报告</span> <span class="tag bool">布尔</span>。线程参数 <code>THREAD</code> 留空时作用于主解释器。</p>
+
+  <div class="block-card">
+    <h3>定义函数 <span class="tag hat">帽子</span></h3>
+    <div class="block-sig">定义 [FUNC] 参数 [PARAMS] 线程 [THREAD]</div>
+    <p>帽子脚本函数的入口。<code>PARAMS</code> 与 <code>THREAD</code> 是注入参数（<code>ccw_hat_parameter</code>），由运行时在调用时填入，无需手动填写。帽子下接 Scratch 脚本作为函数体，通常以 <code>返回值</code> 积木结束。</p>
+    <p class="args">FUNC：函数名（默认 myFunc） · PARAMS：参数 JSON（注入） · THREAD：调用方线程 ID（注入，并存为 ALB 变量 <code>__thread__</code>）</p>
+  </div>
+
+  <div class="block-card">
+    <h3>注册函数（帽子脚本） <span class="tag cmd">命令</span></h3>
+    <div class="block-sig">注册函数 [FUNC] 参数 [PARAMS] [RETURN]</div>
+    <p>把函数名注册到解释器，使其可被调用。<strong>仅注册，不预跑帽子</strong>；函数体在被调用时才异步执行。参数名按位置注入。</p>
+    <p class="args">PARAMS：参数名 JSON 数组，如 <code>["x","y"]</code> · RETURN：有返回值 / 无返回值</p>
+  </div>
+
+  <div class="block-card">
+    <h3>注册函数（ALB 代码） <span class="tag cmd">命令</span></h3>
+    <div class="block-sig">注册函数 [FUNC] 参数 [PARAMS] 代码 [CODE]</div>
+    <p>函数体直接是 Lisp 代码。调用时<strong>同步执行</strong>代码并返回结果，不触发帽子、无需等待。适合纯计算函数。</p>
+    <p class="args">CODE：Lisp 代码，如 <code>(+ x y)</code> · PARAMS：<code>["x","y"]</code></p>
+    <pre><code>注册函数 [add] 参数 ["x","y"] 代码 [(+ x y)]
+(表达式 [(add 3 4)])    ; 立即得到 7</code></pre>
+  </div>
+
+  <div class="block-card">
+    <h3>运行代码 <span class="tag cmd">命令</span></h3>
+    <div class="block-sig">运行 [CODE] 附带变量 [VARS] 线程 [THREAD] [ASYNC]</div>
+    <p>执行一段 Lisp 代码。<code>VARS</code> 是 JSON 对象，运行前注入为变量。<code>ASYNC</code> 控制等待行为：</p>
+    <ul class="tight">
+      <li><strong>等待完成</strong>：异步轮询等待代码中触发的函数帽子跑完（可被停止按钮中断），结束后捕获返回值；</li>
+      <li><strong>直接运行</strong>：立即返回，帽子在后台运行，用「线程正在运行?」查询状态。</li>
+    </ul>
+    <p class="args">CODE：默认 <code>(print "hello")</code> · VARS：默认 <code>{}</code> · ASYNC：等待完成 / 直接运行</p>
+  </div>
+
+  <div class="block-card">
+    <h3>表达式 <span class="tag rep">报告</span></h3>
+    <div class="block-sig">表达式 [EXPR] 线程 [THREAD]</div>
+    <p>求值一个表达式并返回结果。若表达式含函数调用（触发帽子），会<strong>异步等待</strong>帽子完成并返回捕获的返回值；纯表达式则同步返回。</p>
+    <pre><code>(表达式 [(+ 1 2)])        ; 3
+(表达式 [(add 3 4)])      ; 7（add 为已注册函数）</code></pre>
+  </div>
+
+  <div class="block-card">
+    <h3>返回值 <span class="tag cmd">命令 · 终止</span></h3>
+    <div class="block-sig">返回值 [VALUE]</div>
+    <p>用在帽子脚本中：把值存入返回值表并<strong>停止当前脚本</strong>（终止积木）。调用方等待结束后即可读到该值。数字自动转为数值，否则为字符串。</p>
+  </div>
+
+  <div class="block-card">
+    <h3>创建线程 <span class="tag rep">报告</span></h3>
+    <div class="block-sig">创建线程</div>
+    <p>新建一个独立解释器实例（复制主环境），返回线程 ID <code>thread_N</code>。各线程变量/函数互不干扰。</p>
+  </div>
+
+  <div class="block-card">
+    <h3>线程正在运行? <span class="tag bool">布尔</span></h3>
+    <div class="block-sig">线程 [THREAD] 正在运行?</div>
+    <p>查询某线程是否正在运行。运行积木开始时置真，等待结束/项目停止时置假。配合「直接运行」模式轮询使用。</p>
+  </div>
+
+  <div class="block-card">
+    <h3>函数的返回值 <span class="tag rep">报告</span></h3>
+    <div class="block-sig">函数 [FUNC] 的返回值</div>
+    <p>读取某函数最近一次调用捕获的返回值。需函数已执行完成（等待完成模式，或轮询运行态结束后）。</p>
+  </div>
+
+  <div class="block-card">
+    <h3>线程的返回值 <span class="tag rep">报告</span></h3>
+    <div class="block-sig">线程 [THREAD] 的返回值</div>
+    <p>读取某线程最近一次运行捕获的返回值。</p>
+  </div>
+
+  <div class="block-card">
+    <h3>线程的所有变量 <span class="tag rep">报告</span></h3>
+    <div class="block-sig">线程 [THREAD] 的所有变量</div>
+    <p>返回 JSON 对象 <code>{变量名: 值}</code>，<strong>不含函数</strong>。值经转换为 JS（数字/字符串/数组/对象）。THREAD 留空读主解释器。</p>
+  </div>
+
+  <div class="block-card">
+    <h3>线程的所有函数 <span class="tag rep">报告</span></h3>
+    <div class="block-sig">线程 [THREAD] 的所有函数</div>
+    <p>返回函数名 JSON 数组，含内置函数与自定义函数。</p>
+  </div>
+
+  <div class="block-card">
+    <h3>代码检查 <span class="tag bool">布尔</span></h3>
+    <div class="block-sig">代码 [CODE] [MODE] 是否出现问题?</div>
+    <p>检查代码是否有问题。<code>MODE</code>：语法（仅解析）/ 实际运行（复制环境后试跑）。返回布尔。</p>
+  </div>
+
+  <div class="block-card">
+    <h3>设置运行时报错 <span class="tag cmd">命令</span></h3>
+    <div class="block-sig">设置运行时报错 [MODE]</div>
+    <p><code>MODE</code>：报错并退出（把错误输出到控制台）/ 不报错（静默）。</p>
+  </div>
+
+  <div class="block-card">
+    <h3>设置循环溢出 <span class="tag cmd">命令</span></h3>
+    <div class="block-sig">设置循环 [TIMES] 次溢出</div>
+    <p>设置 while / for-i 的最大迭代次数（默认 10000），超过抛 LoopLimitError。</p>
+  </div>
+
+  <h2 id="funcmodel">函数定义模型</h2>
+  <p>扩展支持两种函数体来源，调用入口统一：</p>
+  <table>
+    <tr><th>方式</th><th>函数体</th><th>执行</th><th>返回值</th></tr>
+    <tr><td>帽子脚本函数</td><td>帽子下的 Scratch 脚本</td><td>异步触发帽子，runtime 逐帧推进</td><td>脚本中的 <code>返回值</code> 积木</td></tr>
+    <tr><td>ALB 代码函数</td><td><code>meta.code</code> 中的 Lisp 代码</td><td>同步执行</td><td>代码最后一个表达式的值</td></tr>
+  </table>
+  <p>调用时内核判断：若函数有 <code>code</code> 则同步跑代码并返回；否则异步触发对应帽子（按函数名精确过滤线程），由 <code>运行</code>/<code>表达式</code> 等待并捕获返回值。</p>
+  <div class="note">帽子触发使用 <code>startHatsWithParams</code>，fields 用约定键 <code>TEXT</code> 匹配函数名，参数经 <code>PARAMS</code>/<code>THREAD</code> 注入。这是 CCW 的已验证机制。</div>
+
+  <h2 id="threadmodel">线程模型</h2>
+  <ul class="tight">
+    <li><strong>主解释器</strong>：扩展内置一个主 ALB 实例；THREAD 留空的积木作用于它。</li>
+    <li><strong>线程</strong>：<code>创建线程</code> 生成 <code>thread_N</code>，复制主环境作为起点，此后独立演化。</li>
+    <li><strong>运行态</strong>：<code>运行</code> 开始置真，等待结束或项目停止置假；<code>线程正在运行?</code> 查询。</li>
+    <li><strong>停止</strong>：监听 <code>PROJECT_STOP_ALL</code>，立即停止所有帽子线程并清空运行态；绿旗 <code>PROJECT_START</code> 重置停止标志。</li>
+  </ul>
+  <div class="warn">异步等待采用轮询（每 50ms 让出控制权），而非手动同步推进线程，因此红停止按钮可随时中断，不会卡死主线程。</div>
+
+  <h2 id="return">返回值机制</h2>
+  <ol>
+    <li>帽子脚本里的 <code>返回值 [VALUE]</code> 把值存入 <code>returnMap[topBlock]</code> 并停止脚本；</li>
+    <li>调用方等待帽子线程结束后，自动把值捕获到 <strong>函数 meta.returnValue</strong> 与 <strong>线程结果</strong>；</li>
+    <li>用 <code>函数 [FUNC] 的返回值</code> 或 <code>线程 [THREAD] 的返回值</code> 取出。</li>
+  </ol>
+  <pre><code>定义 [greet] 参数 [PARAMS] 线程 [THREAD]
+    返回值 [(str "你好, " name)]
+
+运行 [(greet)] 附带变量 {"name":"世界"} [等待完成]
+说 (函数 [greet] 的返回值)     ; 你好, 世界</code></pre>
+
+  <h2 id="examples">完整示例</h2>
+  <h3>示例 1：阶乘（ALB 代码函数）</h3>
+  <pre><code>注册函数 [fact] 参数 ["n"] 代码 [
+  (if (&lt;= n 1) 1 (* n (fact (- n 1))))
+]
+(表达式 [(fact 5)])      ; 120</code></pre>
+  <h3>示例 2：列表处理</h3>
+  <pre><code>(运行 [
+  (let nums (range 1 11))
+  (let evens (filter (func (x) (== (% x 2) 0)) nums))
+  (print (fold + evens 0))
+] 附带变量 {} [等待完成])
+; 输出 30（2+4+6+8+10）</code></pre>
+  <h3>示例 3：多线程隔离</h3>
+  <pre><code>(let t (创建线程))
+运行 [(let secret 42)] 附带变量 {} 线程 (t) [等待完成]
+(线程 (t) 的所有变量)        ; {"secret":42,...}
+(线程 [] 的所有变量)         ; 主解释器，不含 secret</code></pre>
+  <h3>示例 4：结构体与模式匹配</h3>
+  <pre><code>(运行 [
+  (struct Point (x y))
+  (let p (Point 3 4))
+  (print (match p (Point a b) (sqrt (+ (* a a) (* b b)))))
+] 附带变量 {} [等待完成])
+; 输出 5</code></pre>
+
+  <h2 id="faq">常见问题</h2>
+  <h4>表达式返回 null / 空？</h4>
+  <p>若调用的是帽子脚本函数，确保用「等待完成」或让表达式异步等待结束；帽子脚本里要有 <code>返回值</code> 积木。纯 ALB 代码函数则同步返回，无此问题。</p>
+  <h4>取不到返回值？</h4>
+  <p>确认帽子下接了 <code>返回值</code> 积木，且函数已执行完成（等待完成模式，或运行态变为假后再读）。</p>
+  <h4>函数停不下来？</h4>
+  <p>本扩展用异步轮询等待，红停止按钮可中断。若自定义代码写了死循环，用「设置循环 N 次溢出」限制。</p>
+  <h4>调试日志太多？</h4>
+  <p>源码中 <code>_debugMode = true</code> 会输出 <code>[Lisp调试]</code> 日志，排查完可改为 <code>false</code> 关闭。</p>
+
+  <footer>
+    Lisp 解释器扩展（lispInterpreter）· 内核 ALB.js · 文档与源码同目录分发。
+  </footer>
+</main>
+</div>
+</body>
+</html>

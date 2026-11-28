@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="zh-cn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lisp 解释器 · Scratch 扩展</title>
+<style>
+  :root{
+    --bg:#1e1e2e; --panel:#27273a; --panel2:#2f2f45; --text:#e6e6f0;
+    --muted:#a6a6c0; --accent:#89b4fa; --accent2:#a6e3a1; --border:#3a3a52;
+    --code-bg:#181825; --yellow:#f9e2af; --pink:#f5c2e7;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--text);line-height:1.7;font-size:15px}
+  a{color:var(--accent);text-decoration:none}
+  code{font-family:"SF Mono",Menlo,Consolas,monospace;background:var(--code-bg);
+    padding:2px 6px;border-radius:4px;font-size:13px;color:var(--yellow)}
+  pre{background:var(--code-bg);border:1px solid var(--border);border-radius:10px;padding:18px 20px;overflow-x:auto;margin:0}
+  pre code{background:none;padding:0;color:#cdd6f4;font-size:13.5px;line-height:1.7}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 28px}
+
+  /* top bar */
+  header{position:sticky;top:0;z-index:10;background:rgba(30,30,46,.85);backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--border)}
+  .bar{display:flex;align-items:center;justify-content:space-between;height:60px}
+  .logo{font-weight:700;font-size:17px;color:var(--text)}
+  .logo span{color:var(--accent)}
+  .nav a{margin-left:22px;font-size:14px;color:var(--muted)}
+  .nav a:hover{color:var(--accent)}
+
+  /* hero */
+  .hero{padding:90px 0 70px;text-align:center;
+    background:radial-gradient(ellipse at top,rgba(137,180,250,.14),transparent 60%)}
+  .badge{display:inline-block;padding:4px 14px;border:1px solid var(--border);border-radius:20px;
+    font-size:12.5px;color:var(--accent2);background:var(--panel);margin-bottom:22px}
+  .hero h1{font-size:46px;line-height:1.2;margin:0 0 16px;font-weight:800}
+  .hero h1 .grad{background:linear-gradient(90deg,var(--accent),var(--accent2));
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .hero p{font-size:18px;color:var(--muted);max-width:640px;margin:0 auto 34px}
+  .cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+  .btn{display:inline-block;padding:12px 26px;border-radius:10px;font-size:15px;font-weight:600;transition:.15s}
+  .btn.primary{background:var(--accent);color:#11111b}
+  .btn.primary:hover{filter:brightness(1.1);text-decoration:none}
+  .btn.ghost{border:1px solid var(--border);color:var(--text);background:var(--panel)}
+  .btn.ghost:hover{border-color:var(--accent);text-decoration:none}
+
+  /* sections */
+  section{padding:56px 0}
+  .sec-title{font-size:28px;margin:0 0 8px;font-weight:700}
+  .sec-sub{color:var(--muted);margin:0 0 34px}
+
+  /* feature grid */
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:24px;transition:.15s}
+  .card:hover{border-color:var(--accent);transform:translateY(-3px)}
+  .card .ico{font-size:26px;margin-bottom:12px}
+  .card h3{margin:0 0 8px;font-size:17px}
+  .card p{margin:0;color:var(--muted);font-size:14px}
+
+  /* split code */
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:34px;align-items:center}
+  .split h2{font-size:26px;margin:0 0 14px}
+  .split p{color:var(--muted)}
+  .split ul{color:var(--muted);padding-left:20px}
+  .split li{margin:6px 0}
+
+  /* blocks teaser */
+  .chips{display:flex;flex-wrap:wrap;gap:10px}
+  .chip{background:var(--panel);border:1px solid var(--border);border-radius:8px;
+    padding:8px 14px;font-family:"SF Mono",Menlo,monospace;font-size:13px;color:var(--yellow)}
+
+  /* steps */
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;counter-reset:s}
+  .step{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:24px;position:relative}
+  .step::before{counter-increment:s;content:counter(s);position:absolute;top:-14px;left:22px;
+    width:30px;height:30px;border-radius:50%;background:var(--accent);color:#11111b;
+    font-weight:700;display:flex;align-items:center;justify-content:center;font-size:15px}
+  .step h3{margin:8px 0 8px;font-size:16px}
+  .step p{margin:0;color:var(--muted);font-size:14px}
+
+  footer{border-top:1px solid var(--border);padding:34px 0;color:var(--muted);font-size:13.5px;text-align:center}
+  footer a{margin:0 10px}
+  @media(max-width:820px){
+    .grid,.steps{grid-template-columns:1fr}
+    .split{grid-template-columns:1fr}
+    .hero h1{font-size:34px}
+    .nav{display:none}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <div class="logo">λ <span>Lisp</span> 解释器</div>
+    <div class="nav">
+      <a href="#features">特性</a>
+      <a href="#quickstart">快速开始</a>
+      <a href="#blocks">积木</a>
+      <a href="docs.html">详细文档</a>
+      <a href="README.md">README</a>
+    </div>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="wrap">
+    <div class="badge">Scratch 自定义扩展 · 内核 ALB.js · ID lispInterpreter</div>
+    <h1>在 Scratch 里<br><span class="grad">书写并运行 Lisp</span></h1>
+    <p>把一门完整的 Lisp 语言带进图形化编程：定义函数、管理多线程解释器、注入变量、读取返回值——积木与代码无缝协作。</p>
+    <div class="cta">
+      <a class="btn primary" href="docs.html">查看完整文档</a>
+      <a class="btn ghost" href="#quickstart">快速开始</a>
+      <a class="btn ghost" href="README.md">README</a>
+    </div>
+  </div>
+</div>
+
+<section id="features">
+  <div class="wrap">
+    <h2 class="sec-title">核心特性</h2>
+    <p class="sec-sub">一门真正的语言，而非玩具指令集。</p>
+    <div class="grid">
+      <div class="card"><div class="ico">🧠</div><h3>完整 Lisp 内核</h3><p>数字、字符串、列表、向量、字典、结构体；let / define / func / cond / match / try / defmacro / struct 等特殊形式。</p></div>
+      <div class="card"><div class="ico">📦</div><h3>55+ 内置函数</h3><p>算术、比较、逻辑、数学、列表、字符串、高阶函数 map / filter / fold、字典与 JSON。</p></div>
+      <div class="card"><div class="ico">🧩</div><h3>两种函数定义</h3><p>帽子脚本函数（函数体是 Scratch 脚本）与 ALB 代码函数（函数体是 Lisp 代码，同步执行）。</p></div>
+      <div class="card"><div class="ico">🧵</div><h3>多线程解释器</h3><p>创建独立线程，各自拥有变量与函数；查询运行状态、变量、函数与返回值。</p></div>
+      <div class="card"><div class="ico">⏹️</div><h3>可停止的异步</h3><p>函数帽子由 runtime 逐帧推进，轮询等待，红停止按钮随时中断，绝不卡死。</p></div>
+      <div class="card"><div class="ico">✨</div><h3>字符串插值</h3><p>反引号 <code>`hi ${name}</code> 插值与 heredoc 多行文本，表达更自然。</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="quickstart">
+  <div class="wrap split">
+    <div>
+      <h2>三行上手</h2>
+      <p>注册一个 ALB 代码函数，立即求值拿到结果——无需帽子、无需等待。</p>
+      <ul>
+        <li>函数体直接是 Lisp 代码，调用时同步执行；</li>
+        <li>参数按位置注入到代码变量；</li>
+        <li>纯表达式同步返回，含函数调用时自动异步等待。</li>
+      </ul>
+      <p style="margin-top:20px"><a class="btn ghost" href="docs.html#examples">更多示例 →</a></p>
+    </div>
+    <pre><code>; 注册函数
+注册函数 [add] 参数 ["x","y"] 代码 [(+ x y)]
+
+; 立即求值
+(表达式 [(add 3 4)])        ; =&gt; 7
+
+; 运行一段代码
+(运行 [
+  (let nums (range 1 11))
+  (print (fold + nums 0))
+] 附带变量 {} [等待完成])
+; 输出 55</code></pre>
+  </div>
+</section>
+
+<section id="blocks">
+  <div class="wrap">
+    <h2 class="sec-title">15 个积木</h2>
+    <p class="sec-sub">定义、运行、查询、配置，一应俱全。<a href="docs.html#blocks">查看逐个说明 →</a></p>
+    <div class="chips">
+      <span class="chip">定义 [FUNC] 参数 [PARAMS] 线程 [THREAD]</span>
+      <span class="chip">注册函数 … [RETURN]</span>
+      <span class="chip">注册函数 … 代码 [CODE]</span>
+      <span class="chip">运行 [CODE] … [ASYNC]</span>
+      <span class="chip">表达式 [EXPR] 线程 [THREAD]</span>
+      <span class="chip">返回值 [VALUE]</span>
+      <span class="chip">创建线程</span>
+      <span class="chip">线程 … 正在运行?</span>
+      <span class="chip">函数 … 的返回值</span>
+      <span class="chip">线程 … 的返回值</span>
+      <span class="chip">线程 … 的所有变量</span>
+      <span class="chip">线程 … 的所有函数</span>
+      <span class="chip">代码 … 是否出现问题?</span>
+      <span class="chip">设置运行时报错 …</span>
+      <span class="chip">设置循环 … 次溢出</span>
+    </div>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <h2 class="sec-title">开始使用</h2>
+    <p class="sec-sub">三步加载扩展。</p>
+    <div class="steps">
+      <div class="step"><h3>打开扩展库</h3><p>在 CCW / 支持自定义扩展的 Scratch 改版中，进入扩展库。</p></div>
+      <div class="step"><h3>加载 extension.js</h3><p>选择「加载自定义扩展」，选中本目录的 <code>extension.js</code>。</p></div>
+      <div class="step"><h3>开始编程</h3><p>在「Lisp 解释器」分类拖出积木，书写 Lisp 代码并运行。</p></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    Lisp 解释器扩展（lispInterpreter）· 内核 ALB.js
+    <div style="margin-top:10px">
+      <a href="docs.html">详细文档</a>·
+      <a href="README.md">README</a>·
+      <a href="extension.js">源码</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
