@@ -259,6 +259,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
   // ========== 翻译 ==========
   const zh = {
     'ext.name': 'Lisp解释器',
+    'button.docs': '文档',
     'category.run': '运行',
     'category.config': '配置',
     'block.defineFunc': '定义 [FUNC] 参数 [PARAMS] 线程 [THREAD]',
@@ -287,6 +288,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
   };
   const en = {
     'ext.name': 'Lisp Interpreter',
+    'button.docs': 'Documentation',
     'category.run': 'Run',
     'category.config': 'Config',
     'block.defineFunc': 'define [FUNC] params [PARAMS] thread [THREAD]',
@@ -555,6 +557,15 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       }
     }
 
+    // ========== 打开在线文档 ==========
+    openDocs() {
+      const a = document.createElement('a');
+      a.href = 'https://lichtom.github.io/lispInterpreter/docs.html';
+      a.rel = 'noopener noreferrer';
+      a.target = '_blank';
+      a.click();
+    }
+
     getInfo() {
       return {
         id: EXTENSION_ID,
@@ -564,6 +575,12 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
         color3: '#adadad',
         menuIconURI: EXTENSION_ICON,
         blocks: [
+          // 文档按钮
+          {
+            blockType: 'button',
+            text: translate('button.docs'),
+            onClick: () => this.openDocs(),
+          },
           // 帽子：定义函数
           {
             opcode: 'defineFunc',
