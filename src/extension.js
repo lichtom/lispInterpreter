@@ -277,6 +277,11 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.setErrorMode': '设置运行时报错 [MODE]',
     'block.setLoopLimit': '设置循环 [TIMES] 次溢出',
     'block.returnExpr': '返回值 [VALUE]',
+    'label.basic': '基础',
+    'label.advanced': '高级',
+    'block.returnList': '列表 [LIST]',
+    'block.returnMap': '字典 [MAP]',
+    'block.returnVector': '向量 [VECTOR]',
     'menu.checkMode.syntax': '语法',
     'menu.checkMode.runtime': '实际运行',
     'menu.errorMode.report': '报错并推出',
@@ -306,6 +311,11 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.setErrorMode': 'set runtime error [MODE]',
     'block.setLoopLimit': 'set loop [TIMES] overflow',
     'block.returnExpr': 'return [VALUE]',
+    'label.basic': 'Basic',
+    'label.advanced': 'Advanced',
+    'block.returnList': 'list [LIST]',
+    'block.returnMap': 'map [MAP]',
+    'block.returnVector': 'vector [VECTOR]',
     'menu.checkMode.syntax': 'syntax',
     'menu.checkMode.runtime': 'runtime',
     'menu.errorMode.report': 'report and exit',
@@ -581,6 +591,10 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
             text: translate('button.docs'),
             onClick: () => this.openDocs(),
           },
+          {
+            blockType: BlockType.LABEL,
+            text: translate('label.basic'),
+          },
           // 帽子：定义函数
           {
             opcode: 'defineFunc',
@@ -729,6 +743,39 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
               TIMES: { type: ArgumentType.NUMBER, defaultValue: 10000 },
             }
           },
+          '---',
+          {
+            blockType: BlockType.LABEL,
+            text: translate('label.advanced'),
+          },
+          // 高级返回值：填 JSON，存入 ALB 对象（列表/字典/向量）
+          {
+            opcode: 'returnList',
+            blockType: BlockType.COMMAND,
+            isTerminal: true,
+            text: translate('block.returnList'),
+            arguments: {
+              LIST: { type: ArgumentType.STRING, defaultValue: '[1,2,3]' },
+            }
+          },
+          {
+            opcode: 'returnMap',
+            blockType: BlockType.COMMAND,
+            isTerminal: true,
+            text: translate('block.returnMap'),
+            arguments: {
+              MAP: { type: ArgumentType.STRING, defaultValue: '{"a":1}' },
+            }
+          },
+          {
+            opcode: 'returnVector',
+            blockType: BlockType.COMMAND,
+            isTerminal: true,
+            text: translate('block.returnVector'),
+            arguments: {
+              VECTOR: { type: ArgumentType.STRING, defaultValue: '[1,2,3]' },
+            }
+          },
         ],
         menus: {
           checkModeMenu: {
@@ -836,18 +883,72 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       debugLog('已注册ALB函数 ' + funcName + '（调用时同步执行代码）');
     }
 
-    // ========== 返回值（配合定义帽子：直接填值，存线程变量并停止脚本，模仿 witcat returns） ==========
+    // ========== 返回值（配合定义帽子：保留填入的原始内容，不做 Cast.toString，停止脚本） ==========
     returnExpr(args, util) {
       const topBlock = util.thread?.topBlock;
       if (topBlock) {
-        const raw = Cast.toString(args.VALUE);
-        const num = Number(raw);
-        this.returnMap[topBlock] = (raw !== '' && !Number.isNaN(num)) ? num : raw;
+        this.returnMap[topBlock] = args.VALUE;
         debugLog('返回值积木 topBlock=' + topBlock + ' 存入值=' + fmt(this.returnMap[topBlock]) + '，停止当前脚本');
         util.stopThisScript();
       } else {
         debugLog('⚠ 返回值积木：util.thread.topBlock不存在，无法存值');
       }
+    }
+
+    // ========== 高级返回值：存入 ALB 对象并停止脚本（供 Lisp 侧直接使用列表/字典/向量） ==========
+    _storeReturnAlb(util, val) {
+      const topBlock = util.thread?.topBlock;
+      if (topBlock) {
+        this.returnMap[topBlock] = val;
+        debugLog('高级返回值积木 topBlock=' + topBlock + ' 存入ALB值=' + fmt(val) + '，停止当前脚本');
+        util.stopThisScript();
+      } else {
+        debugLog('⚠ 高级返回值积木：util.thread.topBlock不存在，无法存值');
+      }
+    }
+
+    returnList(args, util) {
+      let val = ALBInternal.NIL;
+      try {
+        const arr = JSON.parse(Cast.toString(args.LIST));
+        if (!Array.isArray(arr)) throw new Error('需要 JSON 数组');
+        val = ALBInternal.vList(arr.map(ALBInternal.jsToAlb));
+      } catch (e) {
+        if (_errorMode === 'report') logToConsole('列表返回值出错: ' + e.message);
+      }
+      this._storeReturnAlb(util, val);
+    }
+
+    returnMap(args, util) {
+      let val = ALBInternal.NIL;
+      try {
+        const obj = JSON.parse(Cast.toString(args.MAP));
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('需要 JSON 对象');
+        val = ALBInternal.jsToAlb(obj);
+      } catch (e) {
+        if (_errorMode === 'report') logToConsole('字典返回值出错: ' + e.message);
+      }
+      this._storeReturnAlb(util, val);
+    }
+
+    returnVector(args, util) {
+      let val = ALBInternal.NIL;
+      try {
+        const arr = JSON.parse(Cast.toString(args.VECTOR));
+        if (!Array.isArray(arr)) throw new Error('需要 JSON 数组');
+        val = { k: 'vector', vec: arr.map(ALBInternal.jsToAlb) };
+      } catch (e) {
+        if (_errorMode === 'report') logToConsole('向量返回值出错: ' + e.message);
+      }
+      this._storeReturnAlb(util, val);
+    }
+
+    // 返回值展示：ALB 对象转为 JSON 字符串，其余原样返回
+    _displayReturn(v) {
+      if (v && typeof v === 'object' && v.k) {
+        try { return JSON.stringify(ALBInternal.albToJs(v)); } catch (e) { return ''; }
+      }
+      return v;
     }
 
     // ========== 运行代码（等待完成/直接运行；帽子由runtime正常推进，等待用async轮询，可停止） ==========
@@ -890,14 +991,14 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       const funcName = Cast.toString(args.FUNC);
       const m = _definedFunctions[funcName];
       const v = m && m.returnValue;
-      return v === undefined ? '' : v;
+      return v === undefined ? '' : this._displayReturn(v);
     }
 
     // ========== 线程返回值（读某线程最近一次运行的返回值） ==========
     threadResult(args) {
       const threadId = Cast.toString(args.THREAD);
       const v = this._threadResult[threadId];
-      return v === undefined ? '' : v;
+      return v === undefined ? '' : this._displayReturn(v);
     }
 
     // ========== 线程的所有变量（排除函数，返回JSON对象） ==========
@@ -960,10 +1061,11 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
         await this._watchHatThreads(threadId, hatThreads);
         const v = this._threadResult[threadId];
         debugLog('表达式（等待帽子） thread=' + threadId + ' expr=' + expr + ' 返回值=' + fmt(v));
-        return v === undefined ? '' : v;
+        return v === undefined ? '' : this._displayReturn(v);
       }
       debugLog('表达式 thread=' + threadId + ' expr=' + expr + ' 结果=' + fmt(result));
-      return result === null ? '' : String(result);
+      if (result === null || result === undefined) return '';
+      return typeof result === 'object' ? JSON.stringify(result) : String(result);
     }
 
     // ========== 检查代码 ==========
