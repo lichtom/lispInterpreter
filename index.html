@@ -128,6 +128,8 @@
       <div class="card"><div class="ico">🧵</div><h3>多线程解释器</h3><p>创建独立线程，各自拥有变量与函数；查询运行状态、变量、函数与返回值。</p></div>
       <div class="card"><div class="ico">⏹️</div><h3>可停止的异步</h3><p>函数帽子由 runtime 逐帧推进，轮询等待，红停止按钮随时中断，绝不卡死。</p></div>
       <div class="card"><div class="ico">✨</div><h3>字符串插值</h3><p>反引号 <code>`hi ${name}</code> 插值与 heredoc 多行文本，表达更自然。</p></div>
+      <div class="card"><div class="ico">🛠️</div><h3>ALB 值构造积木</h3><p>数字/字符串/符号/列表/字典/向量/<strong>函数 lambda</strong>/结构体/空值，补齐全部 Lisp 类型；点击积木即看 HTML 预览，嵌入返回值把真实对象传给 Lisp。</p></div>
+      <div class="card"><div class="ico">➕</div><h3>可扩展工具积木</h3><p>创建列表 / 创建字典，点 +/− 动态增减参数项，返回普通 JS 数组/对象；兼容 SafeObject 等包装输入，print 输出直达 Gandi 控制台。</p></div>
     </div>
   </div>
 </section>
@@ -161,14 +163,14 @@
 
 <section id="blocks">
   <div class="wrap">
-    <h2 class="sec-title">15 个积木</h2>
-    <p class="sec-sub">定义、运行、查询、配置，一应俱全。<a href="docs.html#blocks">查看逐个说明 →</a></p>
+    <h2 class="sec-title">26 个积木</h2>
+    <p class="sec-sub">基础 / 高级 / 工具三组：定义、运行、查询、配置、值构造，一应俱全。<a href="docs.html#blocks">查看逐个说明 →</a></p>
     <div class="chips">
       <span class="chip">定义 [FUNC] 参数 [PARAMS] 线程 [THREAD]</span>
       <span class="chip">注册函数 … [RETURN]</span>
       <span class="chip">注册函数 … 代码 [CODE]</span>
       <span class="chip">运行 [CODE] … [ASYNC]</span>
-      <span class="chip">表达式 [EXPR] 线程 [THREAD]</span>
+      <span class="chip">表达式 [EXPR] 附带变量 [VARS] 线程 [THREAD]</span>
       <span class="chip">返回值 [VALUE]</span>
       <span class="chip">创建线程</span>
       <span class="chip">线程 … 正在运行?</span>
@@ -179,6 +181,17 @@
       <span class="chip">代码 … 是否出现问题?</span>
       <span class="chip">设置运行时报错 …</span>
       <span class="chip">设置循环 … 次溢出</span>
+      <span class="chip">列表 [LIST]</span>
+      <span class="chip">字典 [MAP]</span>
+      <span class="chip">向量 [VECTOR]</span>
+      <span class="chip">数字 [N]</span>
+      <span class="chip">字符串 [S]</span>
+      <span class="chip">符号 [SYM]</span>
+      <span class="chip">函数 参数 [PARAMS] 代码 [BODY]</span>
+      <span class="chip">结构体 [TYPE] 字段 [FIELDS]</span>
+      <span class="chip">空值</span>
+      <span class="chip">创建列表 …（可扩展）</span>
+      <span class="chip">创建字典 …（可扩展）</span>
     </div>
   </div>
 </section>

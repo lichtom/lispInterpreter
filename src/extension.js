@@ -1,3 +1,820 @@
+// 可扩展模块
+let a1, b1;
+//↙点这里收起
+{
+    // 基于Nights/FurryR/zxq的可扩展积木
+    /* eslint-disable no-underscore-dangle */
+    /* eslint-disable func-names */
+    /* eslint-disable max-classes-per-file */
+
+    /**
+     * Label options for different input types.
+     * @type {{s: string, n: string, b: string}}
+     */
+    const INPUT_TYPES_OPTIONS_LABEL = {
+        s: 'ADD_TEXT_PARAMETER',
+        n: 'ADD_NUM_PARAMETER',
+        b: 'ADD_BOOL_PARAMETER',
+    };
+
+
+    const leftArrow = 'data:image/svg+xml;base64,PHN2ZyB2ZXJzaW9uPSIxLjEiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIHdpZHRoPSIyNi4zMzU2MSIgaGVpZ2h0PSI0Ni42NjgzOSIgdmlld0JveD0iMCwwLDI2LjMzNTYxLDQ2LjY2ODM5Ij48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgtMzA2LjgzMjIsLTE1Ni42NjU4KSI+PGcgZGF0YS1wYXBlci1kYXRhPSJ7JnF1b3Q7aXNQYWludGluZ0xheWVyJnF1b3Q7OnRydWV9IiBmaWxsPSIjZmZmZmZmIiBmaWxsLXJ1bGU9Im5vbnplcm8iIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIiBzdHJva2UtbGluZWNhcD0iYnV0dCIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIgc3Ryb2tlLW1pdGVybGltaXQ9IjEwIiBzdHJva2UtZGFzaGFycmF5PSIiIHN0cm9rZS1kYXNob2Zmc2V0PSIwIiBzdHlsZT0ibWl4LWJsZW5kLW1vZGU6IG5vcm1hbCI+PHBhdGggZD0iTTMyOC4wNDY4LDIwMi40NTcyNWwtMjAuMzM1NSwtMjAuMzM3Yy0wLjU2Mjg3LC0wLjU2MjY0IC0wLjg3OTExLC0xLjMyNTg5IC0wLjg3OTExLC0yLjEyMTc1YzAsLTAuNzk1ODYgMC4zMTYyNCwtMS41NTkxMSAwLjg3OTExLC0yLjEyMTc1bDIwLjMzNTUsLTIwLjMzMjVjMC44NTc5OCwtMC44NTc3MiAyLjE0ODExLC0xLjExNDI3IDMuMjY4OTYsLTAuNjUwMDNjMS4xMjA4NSwwLjQ2NDIzIDEuODUxNzgsMS41NTc4NSAxLjg1MjA0LDIuNzcxMDN2NDAuNjY5NWMtMC4wMDAyNiwxLjIxMzE5IC0wLjczMTE4LDIuMzA2OCAtMS44NTIwNCwyLjc3MTAzYy0xLjEyMDg1LDAuNDY0MjMgLTIuNDEwOTgsMC4yMDc2OSAtMy4yNjg5NiwtMC42NTAwM3oiLz48L2c+PC9nPjwvc3ZnPg==';
+
+    const rightArrow = 'data:image/svg+xml;base64,PHN2ZyB2ZXJzaW9uPSIxLjEiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIHdpZHRoPSIyNi4zMzU2MSIgaGVpZ2h0PSI0Ni42NjgzOSIgdmlld0JveD0iMCwwLDI2LjMzNTYxLDQ2LjY2ODM5Ij48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgtMzA2LjgzMjE5LC0xNTYuNjY1ODEpIj48ZyBkYXRhLXBhcGVyLWRhdGE9InsmcXVvdDtpc1BhaW50aW5nTGF5ZXImcXVvdDs6dHJ1ZX0iIGZpbGw9IiNmZmZmZmYiIGZpbGwtcnVsZT0ibm9uemVybyIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiIHN0cm9rZS1saW5lY2FwPSJidXR0IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIiBzdHJva2UtbWl0ZXJsaW1pdD0iMTAiIHN0cm9rZS1kYXNoYXJyYXk9IiIgc3Ryb2tlLWRhc2hvZmZzZXQ9IjAiIHN0eWxlPSJtaXgtYmxlbmQtbW9kZTogbm9ybWFsIj48cGF0aCBkPSJNMzExLjk1MzE5LDIwMi40NTU3NWMtMC44NTc5OCwwLjg1NzcyIC0yLjE0ODExLDEuMTE0MjYgLTMuMjY4OTYsMC42NTAwM2MtMS4xMjA4NiwtMC40NjQyMyAtMS44NTE3OCwtMS41NTc4NCAtMS44NTIwNCwtMi43NzEwM3YtNDAuNjY5NWMwLjAwMDI2LC0xLjIxMzE4IDAuNzMxMTksLTIuMzA2OCAxLjg1MjA0LC0yLjc3MTAzYzEuMTIwODUsLTAuNDY0MjQgMi40MTA5OCwtMC4yMDc2OSAzLjI2ODk2LDAuNjUwMDNsMjAuMzM1NSwyMC4zMzI1YzAuNTYyODcsMC41NjI2NCAwLjg3OTExLDEuMzI1ODkgMC44NzkxMSwyLjEyMTc1YzAsMC43OTU4NiAtMC4zMTYyNCwxLjU1OTExIC0wLjg3OTExLDIuMTIxNzVsLTIwLjMzNTUsMjAuMzM3eiIgZGF0YS1wYXBlci1kYXRhPSJ7JnF1b3Q7aW5kZXgmcXVvdDs6bnVsbH0iLz48L2c+PC9nPjwvc3ZnPg==';
+
+    const minusButton =
+        'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAw' +
+        'MC9zdmciIHZlcnNpb249IjEuMSIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBkPS' +
+        'JNMTggMTFoLTEyYy0xLjEwNCAwLTIgLjg5Ni0yIDJzLjg5NiAyIDIgMmgxMmMxLjEwNCAw' +
+        'IDItLjg5NiAyLTJzLS44OTYtMi0yLTJ6IiBmaWxsPSJ3aGl0ZSIgLz48L3N2Zz4K';
+
+    const plusButton =
+        'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC' +
+        '9zdmciIHZlcnNpb249IjEuMSIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBkPSJNMT' +
+        'ggMTBoLTR2LTRjMC0xLjEwNC0uODk2LTItMi0ycy0yIC44OTYtMiAybC4wNzEgNGgtNC4wNz' +
+        'FjLTEuMTA0IDAtMiAuODk2LTIgMnMuODk2IDIgMiAybDQuMDcxLS4wNzEtLjA3MSA0LjA3AMW' +
+        'MwIDEuMTA0Ljg5NiAyIDIgMnMyLS44OTYgMi0ydi00LjA3MWw0IC4wNzFjMS4xMDQgMCAyLS' +
+        '44OTYgMi0ycy0uODk2LTItMi0yeiIgZmlsbD0id2hpdGUiIC8+PC9zdmc+Cg==';
+
+    const defaultPlusSelectImage =
+        'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNTQiIGhlaWdodD0iMzIiIHZpZXdCb3g9IjAgMCA1NCAzMiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHJlY3QgeD0iMC41IiB5PSIwLjUiIHdpZHRoPSI1MyIgaGVpZ2h0PSIzMSIgcng9IjE1LjUiIHN0cm9rZT0iYmxhY2siIHN0cm9rZS1vcGFjaXR5PSIwLjIiLz4KPHBhdGggZD0iTTE3Ljk5OTggMTAuMTY0MVYyMS44MzA3TTEyLjE2NjUgMTUuOTk3NEgyMy44MzMyIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjEuNjY2NjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgo8cGF0aCBkPSJNMzkuNzYzOCAxOC44Mzg2QzM5LjMyNTQgMTkuMjE4MiAzOC42NzQ2IDE5LjIxODIgMzguMjM2MiAxOC44Mzg2TDM1LjMwMzMgMTYuMjk4NkMzNC40ODY4IDE1LjU5MTQgMzQuOTg2OSAxNC4yNSAzNi4wNjcxIDE0LjI1TDQxLjkzMjkgMTQuMjVDNDMuMDEzMSAxNC4yNSA0My41MTMyIDE1LjU5MTQgNDIuNjk2NyAxNi4yOTg2TDM5Ljc2MzggMTguODM4NloiIGZpbGw9IndoaXRlIi8+Cjwvc3ZnPgo=';
+
+    /**
+     * A record of enabled dynamic argument blocks.
+     * @type {Object}
+     */
+    const enabledDynamicArgBlocksInfo = {};
+    const extInfo = {};
+
+    let proxingBlocklyBlocks = false;
+
+    /**
+     * By FurryR
+     * Hijacks the Function.prototype.apply method.
+     * @param {Function} fn - The function to execute while the apply method is hijacked.
+     * @returns {*} The result of the function execution.
+     */
+    function hijack(fn) {
+        const _orig = Function.prototype.apply;
+        // eslint-disable-next-line no-extend-native
+        Function.prototype.apply = (thisArg) => thisArg;
+        const result = fn();
+        // eslint-disable-next-line no-extend-native
+        Function.prototype.apply = _orig;
+        return result;
+    }
+
+    /**
+     * Retrieves the event listener from an event object.
+     * @param {Event|Event[]} e - The event object or array of event objects.
+     * @returns {Event} The event listener.
+     */
+    function getEventListener(e) {
+        return e instanceof Array ? e[e.length - 1] : e;
+    }
+
+    /**
+     * Retrieves ScratchBlocks from the runtime or window object.
+     * @param {Runtime} runtime - The runtime object.
+     * @returns {Object} The ScratchBlocks object.
+     */
+    function getScratchBlocks(runtime) {
+        // In Gandi, ScratchBlocks can be accessed from the runtime.
+        // In TW, ScratchBlocks can be directly accessed from the window.
+        if (runtime.scratchBlocks) return runtime.scratchBlocks;
+        if (typeof window !== 'undefined' && window.ScratchBlocks) return window.ScratchBlocks;
+        // 守卫：事件监听器不存在/不是函数时直接返回 undefined，避免 hijack(undefined) 抛错导致整个扩展加载失败
+        const listener = runtime._events && getEventListener(runtime._events.EXTENSION_ADDED);
+        if (typeof listener !== 'function') return undefined;
+        return hijack(listener)?.ScratchBlocks;
+    }
+
+    /**
+     * Sets localization messages for Blockly.
+     * @param {Blockly} Blockly - The Blockly object.
+     */
+    function setLocales(Blockly) {
+        Object.assign(Blockly.ScratchMsgs.locales.en, {
+            ADD_TEXT_PARAMETER: 'Add Text Parameter',
+            ADD_NUM_PARAMETER: 'Add Num Parameter',
+            ADD_BOOL_PARAMETER: 'Add Booln Parameter',
+            DELETE_DYNAMIC_PARAMETER: 'Delete Dynamic Parameter',
+        });
+
+        Object.assign(Blockly.ScratchMsgs.locales['zh-cn'], {
+            ADD_TEXT_PARAMETER: '添加文本参数',
+            ADD_NUM_PARAMETER: '添加数字参数',
+            ADD_BOOL_PARAMETER: '添加布尔值参数',
+            DELETE_DYNAMIC_PARAMETER: '删除动态参数',
+        });
+    }
+
+    /**
+     * Translates a key using Blockly's translation messages.
+     * @param {Blockly} Blockly - The Blockly object.
+     * @param {string} key - The key to translate.
+     * @returns {string} The translated string.
+     */
+    function translate(Blockly, key) {
+        return Blockly.ScratchMsgs.translate(key);
+    }
+
+    /**
+     * Creates custom buttons for Blockly blocks.
+     * @param {Blockly} Blockly - The Blockly object.
+     * @returns {Object} An object containing custom button classes.
+     */
+    function createButtons(Blockly, plusImage = rightArrow, minusImage = leftArrow) {
+        let w = 25;
+        let h = 47;
+        let size = 0.35;
+        if (plusImage === '+') {
+            plusImage = plusButton;
+            w = 18;
+            h = 18;
+            size = 0.7;
+        }
+        if (minusImage === '-') {
+            minusImage = minusButton;
+            w = 18;
+            h = 18;
+            size = 0.7;
+        }
+        class FieldButton extends Blockly.FieldImage {
+            constructor(src, width = w * size, height = h * size) {
+                super(src, width, height, undefined, false);
+                this.initialized = false;
+            }
+
+            init() {
+                super.init();
+
+                if (!this.initialized) {
+                    this.getSvgRoot().style.cursor = 'pointer';
+                    Blockly.bindEventWithChecks_(this.getSvgRoot(), 'mousedown', this, (e) => {
+                        // Prevent event bubbling, otherwise clicking the button will execute the block (clicking the button).
+                        e.stopPropagation();
+                    });
+                    Blockly.bindEventWithChecks_(this.getSvgRoot(), 'mouseup', this, this.handleClick.bind(this));
+                }
+                this.initialized = true;
+            }
+
+            handleClick(e) {
+                if (!this.sourceBlock_ || !this.sourceBlock_.workspace) return;
+                if (this.sourceBlock_.workspace.isDragging()) return;
+                if (this.sourceBlock_.isInFlyout) return;
+                this.onClick(e);
+            }
+
+            onClick() {
+                // Implemented by subclass
+            }
+        }
+        // (+ ▽) Optional button for adding new types
+        class PlusSelectButton extends FieldButton {
+            constructor() {
+                super(defaultPlusSelectImage, 54, 32);
+            }
+
+            onClick(e) {
+                const menuOptions = this.sourceBlock_.dynamicArgOptionalTypes_.map((i) => ({
+                    text: translate(Blockly, INPUT_TYPES_OPTIONS_LABEL[i]),
+                    enabled: true,
+                    callback: () => {
+                        this.sourceBlock_.addDynamicArg(i);
+                    },
+                }));
+                Blockly.ContextMenu.show(e, menuOptions, false);
+            }
+        }
+        // + button
+        class PlusButton extends FieldButton {
+            constructor() {
+                super(plusImage);
+            }
+
+            onClick() {
+                this.sourceBlock_.addDynamicArg(this.sourceBlock_.dynamicArgOptionalTypes_[0]);
+            }
+        }
+        // - button
+        class MinusButton extends FieldButton {
+            constructor() {
+                super(minusImage);
+            }
+
+            onClick() {
+                const { dynamicArgumentIds_ } = this.sourceBlock_;
+                this.sourceBlock_.removeDynamicArg(dynamicArgumentIds_[dynamicArgumentIds_.length - 1]);
+            }
+        }
+        return {
+            PlusSelectButton,
+            PlusButton,
+            MinusButton,
+        };
+    }
+
+    /**
+     * Proxies the Blockly Blocks object to enable dynamic argument blocks.
+     * @param {Runtime} runtime - The runtime object.
+     */
+    function proxyBlocklyBlocksObject(runtime) {
+        if (proxingBlocklyBlocks) return;
+        proxingBlocklyBlocks = true;
+        const Blockly = getScratchBlocks(runtime);
+        if (!Blockly) return;
+        setLocales(Blockly);
+        Blockly.Blocks = new Proxy(Blockly.Blocks, {
+            set(target, opcode, blockDefinition) {
+                if (Object.prototype.hasOwnProperty.call(enabledDynamicArgBlocksInfo, opcode)) {
+                    initExpandableBlock(runtime, blockDefinition, enabledDynamicArgBlocksInfo[opcode]);
+                }
+                return Reflect.set(target, opcode, blockDefinition);
+            },
+        });
+    }
+
+    /**
+     * Initializes an expandable block with dynamic arguments.
+     * @param {Runtime} runtime - The runtime object.
+     * @param {Object} blockDefinition - The block definition.
+     * @param {string[]} dynamicArgInfo - The dynamic argument types.
+     */
+    function initExpandableBlock(runtime, blockDefinition, dynamicArgInfo) {
+        const { PlusSelectButton, PlusButton, MinusButton } = dynamicArgInfo.extInfo;
+        const Blockly = getScratchBlocks(runtime);
+
+        /**
+         * Get value of function/array or the value itself.
+         * @param {*} value - value/function/array
+         * @param {*} i - The index to pass to the function/array
+         * @param {*} defaultValue - (optional) The default value. (if value is undefined)
+         * @param {*} valueWhenOutOfRange - (optional) The value when the index is out of range.
+         * @returns {*} The result.
+         */
+        function getValue(value, i, defaultValue, valueWhenOutOfRange) {
+            if (value === undefined) return defaultValue;
+            if (Array.isArray(value)) {
+                if (i < value.length) return value[i];
+                if (valueWhenOutOfRange !== undefined) return valueWhenOutOfRange;
+                return value[value.length - 1];
+            }
+            return typeof value === 'function' ? value(i) : value;
+        }
+
+        /**
+         * 第 i 次（从0开始）点击 + 按钮增加的参数数量，默认 1。越界时返回 0
+         * @param {number} i
+         * @returns
+         */
+        function getParamsIncPerClick(i) {
+            return getValue(this.dynamicArgInfo_.paramsIncrement, i, 1, 0);
+        }
+
+        /**
+         * 根据参数数量，计算点了几次 + 按钮的次数
+         * @param {number} num 参数数量
+         */
+        function getAddClickCount(num) {
+            let sum = 0;
+            let i = 0;
+            while (sum < num) {
+                const inc = getParamsIncPerClick.call(this, i);
+                if (inc === 0) throw new Error(`Unreachable param num`); // 无法到达的参数数量
+                sum += inc;
+                i++;
+            }
+            return i;
+        }
+
+        /**
+         * 计算某个编号的参数所属组的索引数组
+         * @param {number} num 参数编号
+         * @returns {Array<number>}
+         */
+        function getParamsGroupindexes(num) {
+            let sum = 0;
+            let i = 0;
+            let inc = 0;
+            while (sum < num) {
+                inc = getParamsIncPerClick.call(this, i);
+                if (inc === 0) throw new Error(`Unreachable param num`); // 无法到达的参数数量
+                sum += inc;
+                i++;
+            }
+            sum -= inc;
+            return Array.from({ length: inc }, (_, j) => sum + j + 1);
+        }
+
+        /**
+         * 计算下一次点击 + 按钮增加的参数数量
+         * 如果设置了 maxArgs 且已达到上限，返回 0
+         * @returns
+         */
+        function getNextParamInc() {
+            const maxArgs = this.dynamicArgInfo_.maxArgs;
+            if (maxArgs !== undefined && this.dynamicArgumentTypes_.length >= maxArgs) return 0;
+            return getParamsIncPerClick.call(this, getAddClickCount.call(this, this.dynamicArgumentTypes_.length));
+        }
+
+        const moveButtonToTheRightPlace = function () {
+            const maxArgs = this.dynamicArgInfo_.maxArgs;
+            const showPlus = getNextParamInc.call(this) > 0 && (maxArgs === undefined || this.dynamicArgumentTypes_.length < maxArgs);
+            if (showPlus) {
+                this.getInput('PLUS').setVisible(true);
+                // + 按钮不存在，创建
+                // if (!this.getInput('PLUS')) this.appendDummyInput('PLUS').appendField(new PlusButton());
+                // 调整 + 按钮位置
+                const { afterArg } = this.dynamicArgInfo_;
+                if (afterArg) {
+                    this.moveInputBefore('PLUS', afterArg);
+                    this.moveInputBefore(afterArg, 'PLUS');
+                } else {
+                    this.moveInputBefore('PLUS', null);
+                }
+            } else {
+                // 删除 + 按钮
+                this.getInput('PLUS').setVisible(false);
+                // this.removeInput('PLUS', true);
+            }
+            if (this.getInput('ENDTEXT')) this.moveInputBefore('ENDTEXT', 'PLUS');
+            const cnt = this.dynamicArgumentTypes_.length;
+            if (cnt === 0) {
+                // 删除 - 按钮
+                this.removeInput('MINUS');
+            } else {
+                if (!this.getInput('MINUS')) this.appendDummyInput('MINUS').appendField(new MinusButton());
+                // 调整 - 按钮位置
+                this.moveInputBefore('MINUS', 'PLUS');
+            }
+        };
+
+        const orgInit = blockDefinition.init;
+        blockDefinition.init = function () {
+            orgInit.call(this);
+
+            this.dynamicArgumentIds_ = [];
+            this.dynamicArgumentTypes_ = [];
+            this.dynamicArgInfo_ = dynamicArgInfo;
+            this.dynamicArgOptionalTypes_ = dynamicArgInfo.dynamicArgTypes;
+            this.plusButton_ = dynamicArgInfo.dynamicArgTypes.length > 1 ? new PlusSelectButton() : new PlusButton();
+            this.minusButton_ = new MinusButton();
+
+            const { afterArg, endText } = dynamicArgInfo;
+            if (!this.getInput) return; // 避免协作报错，奇怪的bug
+            updatePreText(this, 0);
+            const endTxt = getValue(endText, 0, '');
+            if (endTxt !== '') this.appendDummyInput('ENDTEXT').appendField(endTxt, 'ENDTEXT');
+            this.appendDummyInput('PLUS').appendField(this.plusButton_);
+            // 将 + 按钮移到 afterArg 后面
+            if (afterArg) {
+                const plusInput = this.getInput('PLUS');
+                const endTxtInput = this.getInput('ENDTEXT');
+                const afterArgInput = this.getInput(afterArg);
+                const plusIndex = this.inputList.indexOf(plusInput);
+                const endTxtIndex = this.inputList.indexOf(endTxtInput);
+                const afterArgIndex = this.inputList.indexOf(afterArgInput);
+                if (plusIndex > -1 && afterArgIndex > -1) {
+                    // 删除 PLUS 输入
+                    this.inputList.splice(plusIndex, 1);
+                    // 插入 PLUS 输入到 afterArg 后面
+                    this.inputList.splice(afterArgIndex + 1, 0, plusInput);
+                    if (endTxtIndex > -1) {
+                        this.inputList.splice(endTxtIndex, 1);
+                        this.inputList.splice(afterArgIndex + 1, 0, endTxtInput);
+                    }
+                }
+            }
+        };
+
+        // Supports deleting specified parameters with right-click
+        blockDefinition.customContextMenu = function (contextMenu) {
+            this.dynamicArgOptionalTypes_.forEach((i) =>
+                contextMenu.push({
+                    text: translate(Blockly, INPUT_TYPES_OPTIONS_LABEL[i]),
+                    enabled: true,
+                    callback: () => {
+                        this.addDynamicArg(i);
+                    },
+                })
+            );
+
+            // 右键删除有bug，暂时不使用
+            // 是否允许右键删除
+            // const allowDelete = this.dynamicArgInfo_.allowDeleteByRightClickMenu ?? true; // 默认 true
+            // if (allowDelete) {
+            //   const len = this.dynamicArgumentIds_.length;
+            //   let sum = 0;
+            //   let i = 0;
+            //   let inc = 0;
+            //   const args = [];
+            //   while (sum < len) {
+            //     inc = getParamsIncPerClick.call(this, i);
+            //     sum += inc;
+            //     if (sum <= len) args.push(this.dynamicArgumentIds_[sum - 1]);
+            //     i++;
+            //   }
+
+            //   args.forEach((id, idx) => {
+            //     const element = document.createElement('div');
+            //     element.innerText = `${Blockly.ScratchMsgs.translate('DELETE_DYNAMIC_PARAMETER')} ${idx + 1}`;
+
+            //     const matches = id.match(/^([^\d]+)(\d+)$/);
+            //     const name = matches[1];
+            //     const i = Number(matches[2]);
+            //     const ids = getParamsGroupindexes.call(this, i).map((it) => `${name}${it}`);
+            //     const elems = [];
+            //     this.inputList
+            //       .filter((it) => ids.includes(it.name))
+            //       .forEach((input) => {
+            //         const pathElement = input.connection.targetConnection
+            //           ? input.connection.targetConnection.sourceBlock_.svgPath_
+            //           : input.outlinePath;
+            //         element.addEventListener('mouseenter', () => {
+            //           const replacementGlowFilterId =
+            //             this.workspace.options.replacementGlowFilterId || 'blocklyReplacementGlowFilter';
+            //           pathElement.setAttribute('filter', `url(#${replacementGlowFilterId})`);
+            //         });
+            //         element.addEventListener('mouseleave', () => {
+            //           pathElement.removeAttribute('filter');
+            //         });
+            //         elems.push(pathElement);
+            //       });
+            //     contextMenu.push({
+            //       text: element,
+            //       enabled: true,
+            //       callback: () => {
+            //         elems.forEach((it) => it.removeAttribute('filter'));
+            //         this.removeDynamicArg(id);
+            //       },
+            //     });
+            //   });
+            // }
+        };
+
+        blockDefinition.attachShadow_ = function (input, argumentType, defaultValue = '') {
+            if (argumentType === 'n' || argumentType === 's') {
+                const blockType = argumentType === 'n' ? 'math_number' : 'text';
+                Blockly.Events.disable();
+                const newBlock = this.workspace.newBlock(blockType);
+                try {
+                    if (argumentType === 'n') {
+                        newBlock.setFieldValue(defaultValue, 'NUM');
+                    } else {
+                        newBlock.setFieldValue(defaultValue, 'TEXT');
+                    }
+                    newBlock.setShadow(true);
+                    if (!this.isInsertionMarker()) {
+                        newBlock.initSvg();
+                        newBlock.render(false);
+                    }
+                } finally {
+                    Blockly.Events.enable();
+                }
+                if (Blockly.Events.isEnabled()) {
+                    Blockly.Events.fire(new Blockly.Events.BlockCreate(newBlock));
+                }
+                newBlock.outputConnection.connect(input.connection);
+            }
+        };
+
+        blockDefinition.mutationToDom = function () {
+            const container = document.createElement('mutation');
+            container.setAttribute('dynamicargids', JSON.stringify(this.dynamicArgumentIds_));
+            container.setAttribute('dynamicargtypes', JSON.stringify(this.dynamicArgumentTypes_));
+            return container;
+        };
+
+        blockDefinition.domToMutation = function (xmlElement) {
+            this.dynamicArgumentIds_ = JSON.parse(xmlElement.getAttribute('dynamicargids')) || [];
+            this.dynamicArgumentTypes_ = JSON.parse(xmlElement.getAttribute('dynamicargtypes')) || [];
+            this.updateDisplay_();
+        };
+
+        blockDefinition.addDynamicArg = function (type) {
+            const oldMutationDom = this.mutationToDom();
+            const oldMutation = oldMutationDom && Blockly.Xml.domToText(oldMutationDom);
+
+            Blockly.Events.setGroup(true);
+
+            let index = 0;
+            const lastArgName = this.dynamicArgumentIds_.slice(-1)[0];
+            if (lastArgName) {
+                // 获取最后一个参数的索引
+                [index] = lastArgName.match(/\d+/g);
+            }
+            index = Number(index);
+
+            // 计算本次点击增加的参数数量
+            let cnt = getNextParamInc.call(this);
+            // 如果有 maxArgs 限制，截断不超过上限
+            const maxArgs = this.dynamicArgInfo_.maxArgs;
+            if (maxArgs !== undefined && this.dynamicArgumentTypes_.length + cnt > maxArgs) {
+                cnt = maxArgs - this.dynamicArgumentTypes_.length;
+            }
+            for (let i = 0; i < cnt; i++) {
+                this.dynamicArgumentIds_.push(`DYNAMIC_ARGS${index + i + 1}`);
+                this.dynamicArgumentTypes_.push(type);
+            }
+            this.updateDisplay_();
+
+            const newMutationDom = this.mutationToDom();
+            const newMutation = newMutationDom && Blockly.Xml.domToText(newMutationDom);
+            if (oldMutation !== newMutation) {
+                Blockly.Events.fire(new Blockly.Events.BlockChange(this, 'mutation', null, oldMutation, newMutation));
+            }
+
+            Blockly.Events.setGroup(false);
+        };
+
+        /**
+         * 根据id删除动态积木（同时成组删除关联的其他参数）
+         * @param {string} id 参数id
+         */
+        blockDefinition.removeDynamicArg = function (id) {
+            Blockly.Events.setGroup(true);
+
+            const oldMutationDom = this.mutationToDom();
+            const oldMutation = oldMutationDom && Blockly.Xml.domToText(oldMutationDom);
+
+            const matches = id.match(/^([^\d]+)(\d+)$/);
+            const name = matches[1];
+            // 当前动态参数序号
+            const i = Number(matches[2]);
+            // 查找要移除的参数的索引数组
+            const paramsToRemove = getParamsGroupindexes.call(this, i);
+            // 移除参数组的每个参数
+            paramsToRemove.forEach((it) => {
+                const curId = `${name}${it}`;
+                const idx = this.dynamicArgumentIds_.indexOf(curId);
+                this.dynamicArgumentIds_.splice(idx, 1);
+                this.dynamicArgumentTypes_.splice(idx, 1);
+                this.removeInput(curId);
+            });
+
+            // 更新显示
+            this.updateDisplay_();
+
+            const newMutationDom = this.mutationToDom();
+            const newMutation = newMutationDom && Blockly.Xml.domToText(newMutationDom);
+            if (oldMutation !== newMutation) {
+                Blockly.Events.fire(new Blockly.Events.BlockChange(this, 'mutation', null, oldMutation, newMutation));
+                setTimeout(() => {
+                    const target = runtime.getEditingTarget();
+                    const block = target.blocks._blocks[this.id];
+                    Object.keys(block.inputs).forEach((name) => {
+                        // 对于每个被删除的动态参数
+                        if (/^DYNAMIC_ARGS\d+$/.test(name) && !this.dynamicArgumentIds_.includes(name)) {
+                            target.blocks.deleteBlock(block.inputs[name].shadow, {
+                                source: 'default',
+                                targetId: target.id,
+                            });
+                            delete block.inputs[name];
+                            if (runtime.emitTargetBlocksChanged) {
+                                runtime.emitTargetBlocksChanged(target.id, ['deleteInput', { id: block.id, inputName: name }]);
+                            }
+                        }
+                    });
+                }, 0);
+            }
+
+            Blockly.Events.setGroup(false);
+        };
+
+        blockDefinition.updateDisplay_ = function () {
+            const wasRendered = this.rendered;
+            this.rendered = false;
+
+            const connectionMap = this.disconnectDynamicArgBlocks_();
+            this.removeAllDynamicArgInputs_();
+
+            this.createAllDynamicArgInputs_(connectionMap);
+            this.deleteShadows_(connectionMap);
+
+            this.rendered = wasRendered;
+            if (wasRendered && !this.isInsertionMarker()) {
+                this.initSvg();
+                this.render();
+            }
+        };
+
+        blockDefinition.disconnectDynamicArgBlocks_ = function () {
+            // Remove old stuff
+            const connectionMap = {};
+            for (let i = 0; this.inputList[i]; i++) {
+                const input = this.inputList[i];
+                if (input.connection && /^DYNAMIC_ARGS\d+$/.test(input.name)) {
+                    const target = input.connection.targetBlock();
+                    const saveInfo = {
+                        shadow: input.connection.getShadowDom(),
+                        block: target,
+                    };
+                    connectionMap[input.name] = saveInfo;
+
+                    // Remove the shadow DOM, then disconnect the block.  Otherwise a shadow
+                    // block will respawn instantly, and we'd have to remove it when we remove
+                    // the input.
+                    input.connection.setShadowDom(null);
+                    if (target) {
+                        input.connection.disconnect();
+                    }
+                }
+            }
+            return connectionMap;
+        };
+
+        blockDefinition.removeAllDynamicArgInputs_ = function () {
+            // Delete inputs directly instead of with block.removeInput to avoid splicing
+            // out of the input list at every index.
+            const inputList = [];
+            for (let i = 0; this.inputList[i]; i++) {
+                const input = this.inputList[i];
+                if (/^DYNAMIC_ARGS\d+$/.test(input.name)) {
+                    input.dispose();
+                } else {
+                    inputList.push(input);
+                }
+            }
+            this.inputList = inputList;
+        };
+
+        function updatePreText(block, num) {
+            const { preText, afterArg } = block.dynamicArgInfo_;
+            if (preText) {
+                // 动态参数前的文本修改为 preText
+                // console.log(this.inputList);
+                const txt = getValue(preText, num, '');
+                const input = afterArg
+                    ? block.inputList.find((i) => i.name === afterArg) // 改afterArg前面的文本
+                    : block.inputList.findLast((it) => it.name !== 'PLUS' && it.name !== 'MINUS' && it.name !== 'ENDTEXT'); // 改第一个参数前的文本
+
+                // 查找afterArg对应的参数前面的文本（Blockly.FieldLabel）
+                input.fieldRow.findLast((it) => it instanceof Blockly.FieldLabel)?.setText(txt);
+            }
+        }
+
+        blockDefinition.createAllDynamicArgInputs_ = function (connectionMap) {
+            // Create arguments and labels as appropriate.
+            const num = this.dynamicArgumentTypes_.length;
+            const { endText, joinCh, afterArg } = this.dynamicArgInfo_;
+            updatePreText(this, num);
+            for (let i = 0; i < num; i++) {
+                const argumentType = this.dynamicArgumentTypes_[i];
+                if (!(argumentType === 'n' || argumentType === 'b' || argumentType === 's')) {
+                    throw new Error(`Found an dynamic argument with an invalid type: ${argumentType}`);
+                }
+
+                const id = this.dynamicArgumentIds_[i];
+                const input = this.appendValueInput(id);
+                // 增加参数间的分隔符
+                // Add a separator character before the argument, eg. ","
+                if (joinCh && (i !== 0 || afterArg)) {
+                    input.appendField(getValue(joinCh, i, ''));
+                }
+                if (argumentType === 'b') {
+                    input.setCheck('Boolean');
+                }
+                this.populateArgument_(argumentType, connectionMap, id, input, i);
+            }
+            // 动态参数后的文本
+            const txt = getValue(endText, num, '');
+            if (txt === '') {
+                this.removeInput('ENDTEXT', true); // 删除ENDTEXT输入
+            } else {
+                // console.log(endTxtInput.fieldRow);
+                const field = this.getField('ENDTEXT');
+                if (field) field.setValue(txt);
+                else this.appendDummyInput('ENDTEXT').appendField(txt, 'ENDTEXT');
+            }
+            // Move the + and - buttons to the far right.
+            moveButtonToTheRightPlace.call(this);
+            // 将动态参数移到某个特定参数之后
+            if (afterArg) {
+                const cnt = this.dynamicArgumentTypes_.length;
+                for (let i = cnt - 1; i >= 0; i--) {
+                    const id = this.dynamicArgumentIds_[i];
+                    this.moveInputBefore(id, afterArg);
+                    this.moveInputBefore(afterArg, id);
+                }
+            }
+        };
+
+        blockDefinition.populateArgument_ = function (type, connectionMap, id, input, i) {
+            let oldBlock = null;
+            let oldShadow = null;
+            if (connectionMap && id in connectionMap) {
+                const saveInfo = connectionMap[id];
+                oldBlock = saveInfo.block;
+                oldShadow = saveInfo.shadow;
+            }
+
+            const getDefaultValue = (id, i) => {
+                const { defaultValues } = this.dynamicArgInfo_;
+                const type = typeof defaultValues;
+                if (type === 'function') return defaultValues(i, id);
+                if (Array.isArray(defaultValues)) {
+                    const len = defaultValues.length;
+                    if (i < len - 1) return defaultValues[i];
+                    if (i === len - 1) return defaultValues[len - 1];
+                    return `${defaultValues[len - 1]}${i - len + 2}`;
+                }
+                return defaultValues;
+            };
+
+            if (connectionMap && oldBlock) {
+                // Reattach the old block and shadow DOM.
+                connectionMap[input.name] = null;
+                oldBlock.outputConnection.connect(input.connection);
+                if (type !== 'b') {
+                    const shadowDom = oldShadow || this.buildShadowDom_(type);
+                    input.connection.setShadowDom(shadowDom);
+                }
+            } else {
+                this.attachShadow_(input, type, getDefaultValue(id, i));
+            }
+        };
+
+        blockDefinition.deleteShadows_ = Blockly.ScratchBlocks.ProcedureUtils.deleteShadows_;
+
+        blockDefinition.buildShadowDom_ = Blockly.ScratchBlocks.ProcedureUtils.buildShadowDom_;
+    }
+
+    const patchSymbol = Symbol('patch');
+
+
+    /**
+     * Initializes expandable blocks for a given extension.
+     * @param {Object} extension - The extension object.
+     * @param {string} plusImage - The image data for the plus button.
+     * @param {string} minusImage - The image data for the minus button.
+     */
+    function initExpandableBlocks(extension, plusImage = rightArrow, minusImage = leftArrow) {
+        // 创建按钮
+        const runtime = extension.runtime || extension._runtime;
+
+        // 这一句是为了防止测试时重新加载扩展，可以删掉
+        // if (runtime.__EXPANDABLE_REG) return;
+        // runtime.__EXPANDABLE_REG = true;
+
+
+        const Blockly = getScratchBlocks(runtime);
+        if (!Blockly) return
+        const { PlusSelectButton, PlusButton, MinusButton } = createButtons(Blockly, plusImage, minusImage);
+        proxyBlocklyBlocksObject(runtime);
+
+        if (extension[patchSymbol]) return;
+        extension[patchSymbol] = true;
+        const origGetInfo = extension.getInfo;
+        // patch getInfo，每次调用时同时刷新最新的可扩展参数信息
+        extension.getInfo = function () {
+            const info = origGetInfo.call(this);
+            const { id, blocks: blocksInfo } = info;
+            // 注册扩展信息
+            extInfo[id] = { id, PlusSelectButton, PlusButton, MinusButton };
+            blocksInfo.forEach((i) => {
+                // 如果积木定义了可扩展参数
+                const { dynamicArgsInfo } = i;
+                if (dynamicArgsInfo) {
+                    dynamicArgsInfo.dynamicArgTypes = dynamicArgsInfo.dynamicArgTypes || ['s'];
+                    dynamicArgsInfo.extInfo = extInfo[id];
+                    enabledDynamicArgBlocksInfo[`${id}_${i.opcode}`] = dynamicArgsInfo;
+                }
+            });
+            return info;
+        };
+    }
+
+    /**
+     * get values of dynamic args from args
+     * @param {object} args - arguments objects
+     * @returns {Array} values of dynamic args
+     */
+    function getDynamicArgs(args) {
+        // 依赖 Object.keys 确定自定义参数顺序可能有bug
+        // return Object.keys(args)
+        //   .filter((key) => key.startsWith('DYNAMIC_ARGS'))
+        //   .map((key) => args[key]);
+        // 尝试通过按序号顺序读取
+        const res = [];
+        for (let i = 1; ; i++) {
+            const v = args['DYNAMIC_ARGS' + i]
+            if (v === undefined) return res;
+            res.push(v);
+        }
+    }
+
+    a1 = initExpandableBlocks;
+    b1 = getDynamicArgs;
+    // export { getDynamicArgs, initExpandableBlocks };
+}
+const initExpandableBlocks = a1;
+const getDynamicArgs = b1;
+
+
+
+
 // ============================================================================
 // 第一部分：ALB 解释器核心（嵌入）
 // ============================================================================
@@ -282,6 +1099,15 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.returnList': '列表 [LIST]',
     'block.returnMap': '字典 [MAP]',
     'block.returnVector': '向量 [VECTOR]',
+    'block.makeNum': '数字 [N]',
+    'block.makeStr': '字符串 [S]',
+    'block.makeSym': '符号 [SYM]',
+    'block.makeLambda': '函数 参数 [PARAMS] 代码 [BODY]',
+    'block.makeStruct': '结构体 [TYPE] 字段 [FIELDS]',
+    'block.makeNil': '空值',
+    'label.tools': '工具',
+    'block.makeList': '创建列表',
+    'block.makeMap': '创建字典',
     'menu.checkMode.syntax': '语法',
     'menu.checkMode.runtime': '实际运行',
     'menu.errorMode.report': '报错并推出',
@@ -316,6 +1142,15 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.returnList': 'list [LIST]',
     'block.returnMap': 'map [MAP]',
     'block.returnVector': 'vector [VECTOR]',
+    'block.makeNum': 'number [N]',
+    'block.makeStr': 'string [S]',
+    'block.makeSym': 'symbol [SYM]',
+    'block.makeLambda': 'lambda params [PARAMS] body [BODY]',
+    'block.makeStruct': 'struct [TYPE] fields [FIELDS]',
+    'block.makeNil': 'nil',
+    'label.tools': 'Tools',
+    'block.makeList': 'create list',
+    'block.makeMap': 'create map',
     'menu.checkMode.syntax': 'syntax',
     'menu.checkMode.runtime': 'runtime',
     'menu.errorMode.report': 'report and exit',
@@ -332,41 +1167,145 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
   // ========== 状态 ==========
   let _errorMode = 'report'; // 'report' 或 'silent'
   let _definedFunctions = {};
-  let _debugMode = true; // 调试日志开关（排查完可改 false）
+  let _debugMode = 1; // 调试日志开关（排查完可改 false）
 
   // ========== 创建 ALB 解释器 ==========
   function createInterpreter() {
     return new ALBInterpreter();
   }
 
-  // 将 JSON 对象注入解释器变量
-  function injectVars(alb, varsJson) {
+  // 将变量注入解释器（JSON 文本、已是对象、SafeObject 均可，经 _safeParse 统一处理）
+  function injectVars(alb, varsRaw) {
     try {
-      const obj = JSON.parse(varsJson);
+      const obj = _safeParse(varsRaw);
       if (obj && typeof obj === 'object') {
         for (const [key, val] of Object.entries(obj)) {
           alb.setVar(key, val);
         }
       }
     } catch (e) {
-      // varsJson 不是有效 JSON，忽略
+      // varsRaw 不是有效 JSON，忽略
     }
   }
 
-  // 输出到控制台
-  function logToConsole(msg) {
-    if (runtime && typeof runtime.emit === 'function') {
-      runtime.emit('PROJECT_CONSOLE', msg);
+  // HTML 预览：把 JS 值（ALB 转换后）递归渲染成深色行样式
+  function _buildValueDOM(v) {
+    const box = document.createElement('div');
+    const emptyTip = () => { box.textContent = '（空）'; box.style.cssText = 'color:#777;font-style:italic;padding:4px'; return box; };
+    const makeRow = (label, labelColor) => {
+      const row = document.createElement('div');
+      row.style.cssText = 'margin:3px 0;display:flex;align-items:flex-start;gap:6px';
+      const key = document.createElement('span');
+      key.style.cssText = 'color:' + labelColor + ';font-size:10px;min-width:16px;text-align:right;flex-shrink:0;word-break:break-all;padding:5px 8px;background:#2d2d2d;border-radius:5px;border:1px solid #3a3a3a';
+      key.textContent = label;
+      const val = document.createElement('div');
+      val.style.cssText = 'flex:1;min-width:0;padding:5px 8px;background:#2d2d2d;border-radius:5px;border:1px solid #3a3a3a;font-size:11px';
+      row.appendChild(key);
+      row.appendChild(val);
+      box.appendChild(row);
+      return val;
+    };
+    if (Array.isArray(v)) {
+      if (!v.length) return emptyTip();
+      v.forEach((item, i) => makeRow(String(i), '#888').appendChild(_buildValueDOM(item)));
+      return box;
+    }
+    if (v !== null && typeof v === 'object') {
+      const keys = Object.keys(v);
+      if (!keys.length) return emptyTip();
+      keys.forEach(k => makeRow(k, '#64b5f6').appendChild(_buildValueDOM(v[k])));
+      return box;
+    }
+    const span = document.createElement('span');
+    span.style.wordBreak = 'break-all';
+    if (v === null || v === undefined) { span.textContent = 'null'; span.style.color = '#777'; }
+    else if (typeof v === 'number') { span.textContent = String(v); span.style.color = '#ff9800'; }
+    else { span.textContent = String(v); span.style.color = '#4caf50'; }
+    box.appendChild(span);
+    return box;
+  }
+
+  // ALB 值 → 可展示 JS 值（albToJs 不支持 fn/struct，特殊处理）
+  function _albDisplayJs(v) {
+    if (v && typeof v === 'object' && typeof v.k === 'string') {
+      if (v.k === 'fn') return '<fn:' + ((v.fn && v.fn.name) || 'anon') + '>';
+      if (v.k === 'struct') {
+        const o = {};
+        for (const [k, val] of v.fields) o[k] = _albDisplayJs(val);
+        return { [v.stype]: o };
+      }
+      return ALBInternal.albToJs(v);
+    }
+    return v;
+  }
+
+  // ALB 值包装器 —— 继承 String，Scratch 视为字符串（可存入作品），真实 ALB 对象藏在 .value
+  // 与更好的弹窗 _PanelWrapper / moreDataTypes SafeObject 同一思路；点击气泡经 visualReport 劫持显示 HTML 预览
+  class AlbWrapper extends String {
+    constructor(albVal) {
+      let display = '';
+      try {
+        display = JSON.stringify(_albDisplayJs(albVal));
+      } catch (e) { /* 序列化失败保持空串 */ }
+      super(display);
+      this.value = albVal;
+    }
+    static unwrap(v) { return v instanceof AlbWrapper ? v.value : v; }
+    // 点击积木时的 HTML 预览：列表/字典/向量深色行样式（ALB 值与普通 JS 值均可）
+    getHTML() {
+      const root = document.createElement('div');
+      root.style.cssText = 'min-width:180px;max-width:360px;font-family:system-ui,-apple-system,sans-serif;border-radius:8px;overflow:hidden;border:1px solid rgba(255,255,255,0.1);box-shadow:0 4px 16px rgba(0,0,0,0.3)';
+      const v = this.value;
+      const isAlb = v && typeof v === 'object' && typeof v.k === 'string';
+      const titles = { num: '数字', str: '字符串', list: '列表', map: '字典', vector: '向量', fn: '函数', struct: '结构体', nil: '空值' };
+      const header = document.createElement('div');
+      header.style.cssText = 'background:linear-gradient(135deg,#5c6bc0 0%,#3949ab 100%);padding:6px 12px;font-size:12px;font-weight:600;color:#fff';
+      header.textContent = isAlb ? (v.k === 'str' && v.sym ? '符号' : titles[v.k] || 'ALB 值') : (Array.isArray(v) ? '列表' : '对象');
+      root.appendChild(header);
+      const body = document.createElement('div');
+      body.style.cssText = 'background:#1e1e1e;padding:8px;max-height:260px;overflow:auto';
+      let js = null;
+      try { js = isAlb ? _albDisplayJs(v) : v; } catch (e) { /* 转换失败显示 null */ }
+      body.appendChild(_buildValueDOM(js));
+      root.appendChild(body);
+      return root;
+    }
+  }
+
+  // 解析可能已是对象的内容：对象/数组原样返回，其余转字符串后按 JSON 解析（非法时抛错由调用方捕获）
+  // 兼容 moreDataTypes 等扩展的 SafeObject：继承 String、真实内容在 .value，递归解包嵌套包装
+  function _safeParse(v) {
+    const unwrap = (x) => {
+      if (x instanceof String && 'value' in x) return unwrap(x.value);
+      if (x !== null && typeof x === 'object' && typeof x.k === 'string') return x; // ALB 值原样保留，避免重建破坏内部结构
+      if (Array.isArray(x)) return x.map(unwrap);
+      if (x !== null && typeof x === 'object' && !(x instanceof String)) {
+        const o = {};
+        for (const [k, val] of Object.entries(x)) o[k] = unwrap(val);
+        return o;
+      }
+      return x;
+    };
+    v = unwrap(v);
+    if (v !== null && typeof v === 'object' && !(v instanceof String)) return v;
+    return JSON.parse(String(v));
+  }
+
+  // 输出到控制台（优先 Gandi 的 runtime.logSystem 面板，原生 console 兜底）
+  // level 可选 'warn'/'error'：报错级别用 warn（error 红字看不清），并弹出面板
+  function logToConsole(msg, level) {
+    const ls = runtime && runtime.logSystem;
+    if (ls && typeof ls.log === 'function') {
+      const fn = (level && typeof ls[level] === 'function') ? ls[level] : ls.log;
+      fn.call(ls, '[Lisp]', msg);
+      if (level && !runtime.isPlayerOnly && typeof ls.show === 'function') ls.show();
     }
     console.log('[Lisp]', msg);
   }
 
-  // 调试日志
+  // 调试日志（只走原生 console，不进 Gandi 面板）
   function debugLog(msg) {
     if (!_debugMode) return;
-    if (runtime && typeof runtime.emit === 'function') {
-      runtime.emit('PROJECT_CONSOLE', '[调试] ' + msg);
-    }
     console.log('[Lisp调试]', msg);
   }
   function fmt(v) {
@@ -377,7 +1316,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
   class LispInterpreter {
     constructor() {
       this._alb = createInterpreter();
-      this.returnMap = {};
+      this._returnMap = {}; // 返回值存储表（下划线命名，避免与 returnMap 积木方法撞名）
       this._threads = {};
       this._threadSeq = 0;
       this._threadRunning = {}; // 线程ID → 是否正在运行（供“线程正在运行?”积木查询）
@@ -386,6 +1325,13 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       this._threadResult = {}; // 线程ID → 最近一次运行的返回值
       this._stopped = false; // 项目是否已停止（绿旗重置）
       this._hatThreads = []; // 正在同步执行的帽子线程，停止时统一清理
+      this.runtime = runtime; // 供可扩展模块 initExpandableBlocks 读取
+      // 兜底：模块初始化失败不应阻断整个扩展加载
+      try {
+        if (typeof initExpandableBlocks === "function") initExpandableBlocks(this);
+      } catch (e) {
+        console.warn('[Lisp] 可扩展积木初始化失败:', e);
+      }
       // 模仿 Arkos：监听项目停止/启动事件，停止时立即清理帽子线程
       if (runtime && typeof runtime.on === 'function') {
         runtime.on('PROJECT_STOP_ALL', () => {
@@ -398,6 +1344,34 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
         runtime.on('PROJECT_START', () => {
           this._stopped = false;
         });
+      }
+      // 劫持 visualReport：点击 ALB 包装器积木时气泡显示 HTML 预览（与更好的弹窗同一思路）
+      if (runtime && typeof runtime.visualReport === 'function' && !runtime._lispPreviewHijacked) {
+        runtime._lispPreviewHijacked = true;
+        const origVisualReport = runtime.visualReport;
+        runtime.visualReport = function (blockId, value) {
+          if (value instanceof AlbWrapper) {
+            const Blockly = runtime.scratchBlocks || window.ScratchBlocks || window.Blockly || null;
+            const workspace = Blockly && Blockly.getMainWorkspace();
+            const block = workspace && workspace.getBlockById(blockId);
+            if (block) {
+              Blockly.DropDownDiv.hideWithoutAnimation();
+              Blockly.DropDownDiv.clearContent();
+              const elem = document.createElement('div');
+              elem.setAttribute('class', 'valueReportBox');
+              elem.append(value.getHTML());
+              elem.style.maxWidth = 'none';
+              elem.style.maxHeight = 'none';
+              elem.style.textAlign = 'left';
+              elem.style.userSelect = 'none';
+              Blockly.DropDownDiv.getContentDiv().appendChild(elem);
+              Blockly.DropDownDiv.setColour(Blockly.Colours.valueReportBackground, Blockly.Colours.valueReportBorder);
+              Blockly.DropDownDiv.showPositionedByBlock(workspace, block);
+              return;
+            }
+          }
+          return origVisualReport.call(runtime, blockId, value);
+        };
       }
     }
 
@@ -438,7 +1412,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
           if (res.output && res.output.length) res.output.forEach(l => logToConsole(l));
           return res.result;
         } catch (e) {
-          if (_errorMode === 'report') logToConsole(funcName + ' 执行出错: ' + e.message);
+          if (_errorMode === 'report') logToConsole(funcName + ' 执行出错: ' + e.message, 'warn');
           return null;
         }
       }
@@ -476,17 +1450,17 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
         const check = () => {
           const waiting = threads.some(t => runtime && runtime.threads.indexOf(t) !== -1);
           if (!waiting || self._stopped) {
-            // 捕获返回值（returnMap[topBlock]）→ 存入对应函数meta.returnValue与_threadResult
+            // 捕获返回值（_returnMap[topBlock]）→ 存入对应函数meta.returnValue与_threadResult
             threads.forEach(t => {
-              if (t.topBlock && self.returnMap[t.topBlock] !== undefined) {
-                const val = self.returnMap[t.topBlock];
+              if (t.topBlock && self._returnMap[t.topBlock] !== undefined) {
+                const val = self._returnMap[t.topBlock];
                 const fname = self._threadFuncName(t);
                 if (fname && _definedFunctions[fname]) {
                   _definedFunctions[fname].returnValue = val;
                   debugLog('捕获返回值 ' + fname + ' = ' + fmt(val));
                 }
                 self._threadResult[threadId] = val;
-                delete self.returnMap[t.topBlock];
+                delete self._returnMap[t.topBlock];
               }
             });
             self._threadRunning[threadId] = false;
@@ -609,6 +1583,15 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
             }
           },
           {
+            opcode: 'returnExpr',
+            blockType: BlockType.COMMAND,
+            isTerminal: true,
+            text: translate('block.returnExpr'),
+            arguments: {
+              VALUE: { type: ArgumentType.STRING, defaultValue: '0' },
+            }
+          },
+          {
             opcode: 'registerFunc',
             blockType: BlockType.COMMAND,
             text: translate('block.registerFunc'),
@@ -704,15 +1687,6 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
               VARS: { type: ArgumentType.STRING, defaultValue: '{}' },
             }
           },
-          {
-            opcode: 'returnExpr',
-            blockType: BlockType.COMMAND,
-            isTerminal: true,
-            text: translate('block.returnExpr'),
-            arguments: {
-              VALUE: { type: ArgumentType.STRING, defaultValue: '0' },
-            }
-          },
           '---',
           // 检查代码
           {
@@ -774,6 +1748,93 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
             text: translate('block.returnVector'),
             arguments: {
               VECTOR: { type: ArgumentType.STRING, defaultValue: '[1,2,3]' },
+            }
+          },
+          // 高级：ALB 值构造积木（数字/字符串/符号/函数/结构体/空值，补齐全部值类型）
+          {
+            opcode: 'makeNum',
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
+            text: translate('block.makeNum'),
+            arguments: {
+              N: { type: ArgumentType.NUMBER, defaultValue: 0 },
+            }
+          },
+          {
+            opcode: 'makeStr',
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
+            text: translate('block.makeStr'),
+            arguments: {
+              S: { type: ArgumentType.STRING, defaultValue: 'hello' },
+            }
+          },
+          {
+            opcode: 'makeSym',
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
+            text: translate('block.makeSym'),
+            arguments: {
+              SYM: { type: ArgumentType.STRING, defaultValue: 'x' },
+            }
+          },
+          {
+            opcode: 'makeLambda',
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
+            text: translate('block.makeLambda'),
+            arguments: {
+              PARAMS: { type: ArgumentType.STRING, defaultValue: '["x"]' },
+              BODY: { type: ArgumentType.STRING, defaultValue: '(+ x 1)' },
+            }
+          },
+          {
+            opcode: 'makeStruct',
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
+            text: translate('block.makeStruct'),
+            arguments: {
+              TYPE: { type: ArgumentType.STRING, defaultValue: 'point' },
+              FIELDS: { type: ArgumentType.STRING, defaultValue: '{"x":0,"y":0}' },
+            }
+          },
+          {
+            opcode: 'makeNil',
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
+            text: translate('block.makeNil'),
+            arguments: {}
+          },
+          '---',
+          {
+            blockType: BlockType.LABEL,
+            text: translate('label.tools'),
+          },
+          // 工具：可扩展参数积木（用法与更好的弹窗一致：dynamicArgsInfo 声明 + getDynamicArgs 收集）
+          {
+            opcode: 'makeList',
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
+            text: translate('block.makeList'),
+            arguments: {},
+            dynamicArgsInfo: {
+              dynamicArgTypes: ['s'],
+              joinCh: ',',
+              paramsIncrement: 1,
+              defaultValues: '',
+            }
+          },
+          {
+            opcode: 'makeMap',
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
+            text: translate('block.makeMap'),
+            arguments: {},
+            dynamicArgsInfo: {
+              dynamicArgTypes: ['s'],
+              joinCh: (i) => (i === 0 ? '' : i % 2 === 1 ? ':' : ','),
+              paramsIncrement: 2,
+              defaultValues: (i) => (i % 2 === 0 ? '键' + (Math.floor(i / 2) + 1) : '值'),
             }
           },
         ],
@@ -883,12 +1944,12 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       debugLog('已注册ALB函数 ' + funcName + '（调用时同步执行代码）');
     }
 
-    // ========== 返回值（配合定义帽子：保留填入的原始内容，不做 Cast.toString，停止脚本） ==========
+    // ========== 返回值（配合定义帽子：保留填入的原始内容，不做 Cast.toString；ALB 包装器解包后存入，停止脚本） ==========
     returnExpr(args, util) {
       const topBlock = util.thread?.topBlock;
       if (topBlock) {
-        this.returnMap[topBlock] = args.VALUE;
-        debugLog('返回值积木 topBlock=' + topBlock + ' 存入值=' + fmt(this.returnMap[topBlock]) + '，停止当前脚本');
+        this._returnMap[topBlock] = AlbWrapper.unwrap(args.VALUE);
+        debugLog('返回值积木 topBlock=' + topBlock + ' 存入值=' + fmt(this._returnMap[topBlock]) + '，停止当前脚本');
         util.stopThisScript();
       } else {
         debugLog('⚠ 返回值积木：util.thread.topBlock不存在，无法存值');
@@ -898,41 +1959,126 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     // ========== 高级：JSON 转 ALB 对象报告积木（点击返回内容，可嵌入返回值输入框，供 Lisp 侧直接使用） ==========
     returnList(args) {
       try {
-        const arr = JSON.parse(Cast.toString(args.LIST));
+        const arr = _safeParse(args.LIST);
+        if (arr && typeof arr === 'object' && typeof arr.k === 'string') return new AlbWrapper(arr); // 已是 ALB 值：直通
         if (!Array.isArray(arr)) throw new Error('需要 JSON 数组');
-        return ALBInternal.vList(arr.map(ALBInternal.jsToAlb));
+        return new AlbWrapper(ALBInternal.vList(arr.map(ALBInternal.jsToAlb)));
       } catch (e) {
-        if (_errorMode === 'report') logToConsole('列表积木出错: ' + e.message);
-        return ALBInternal.NIL;
+        if (_errorMode === 'report') logToConsole('列表积木出错: ' + e.message, 'warn');
+        return new AlbWrapper(ALBInternal.NIL);
       }
     }
 
     returnMap(args) {
       try {
-        const obj = JSON.parse(Cast.toString(args.MAP));
+        const obj = _safeParse(args.MAP);
+        if (obj && typeof obj === 'object' && typeof obj.k === 'string') return new AlbWrapper(obj); // 已是 ALB 值：直通
         if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('需要 JSON 对象');
-        return ALBInternal.jsToAlb(obj);
+        return new AlbWrapper(ALBInternal.jsToAlb(obj));
       } catch (e) {
-        if (_errorMode === 'report') logToConsole('字典积木出错: ' + e.message);
-        return ALBInternal.NIL;
+        if (_errorMode === 'report') logToConsole('字典积木出错: ' + e.message, 'warn');
+        return new AlbWrapper(ALBInternal.NIL);
       }
     }
 
     returnVector(args) {
       try {
-        const arr = JSON.parse(Cast.toString(args.VECTOR));
+        const arr = _safeParse(args.VECTOR);
+        if (arr && typeof arr === 'object' && typeof arr.k === 'string') return new AlbWrapper(arr); // 已是 ALB 值：直通
         if (!Array.isArray(arr)) throw new Error('需要 JSON 数组');
-        return { k: 'vector', vec: arr.map(ALBInternal.jsToAlb) };
+        return new AlbWrapper({ k: 'vector', vec: arr.map(ALBInternal.jsToAlb) });
       } catch (e) {
-        if (_errorMode === 'report') logToConsole('向量积木出错: ' + e.message);
-        return ALBInternal.NIL;
+        if (_errorMode === 'report') logToConsole('向量积木出错: ' + e.message, 'warn');
+        return new AlbWrapper(ALBInternal.NIL);
       }
     }
 
-    // 返回值展示：ALB 对象转为 JSON 字符串，其余原样返回
+    // ========== 高级：ALB 值构造积木（返回真正的 ALB 对象，可嵌入返回值供 Lisp 直接使用） ==========
+    makeNum(args) {
+      return new AlbWrapper(ALBInternal.vNum(Cast.toNumber(args.N)));
+    }
+
+    makeStr(args) {
+      return new AlbWrapper(ALBInternal.vStr(Cast.toString(args.S)));
+    }
+
+    makeSym(args) {
+      return new AlbWrapper(ALBInternal.vSym(Cast.toString(args.SYM)));
+    }
+
+    // lambda：参数名 JSON 数组 + ALB 代码体，闭包挂主解释器环境（与 let/define 造函数同构）
+    makeLambda(args) {
+      try {
+        let paramNames = _safeParse(args.PARAMS);
+        if (!Array.isArray(paramNames)) paramNames = [];
+        const f = ALBInternal.makeFunc({ name: 'lambda' });
+        f.params = paramNames.map(String);
+        f.body = this._alb.parse(Cast.toString(args.BODY));
+        f.closure = this._alb.env;
+        return new AlbWrapper(ALBInternal.vFn(f));
+      } catch (e) {
+        if (_errorMode === 'report') logToConsole('函数积木出错: ' + e.message, 'warn');
+        return new AlbWrapper(ALBInternal.NIL);
+      }
+    }
+
+    makeStruct(args) {
+      try {
+        const type = Cast.toString(args.TYPE);
+        const obj = _safeParse(args.FIELDS);
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('字段需要 JSON 对象');
+        const fields = new Map();
+        for (const [k, v] of Object.entries(obj)) fields.set(k, ALBInternal.jsToAlb(v));
+        return new AlbWrapper({ k: 'struct', stype: type, fields });
+      } catch (e) {
+        if (_errorMode === 'report') logToConsole('结构体积木出错: ' + e.message, 'warn');
+        return new AlbWrapper(ALBInternal.NIL);
+      }
+    }
+
+    makeNil() {
+      return new AlbWrapper(ALBInternal.NIL);
+    }
+
+    // ========== 工具：可扩展参数组装积木（返回普通 JS 列表/对象，动态参数经 getDynamicArgs 按序号收集） ==========
+    // 单项转换：对象先解包（包装器/SafeObject），ALB 值转回普通 JS 值，原始值保持原样
+    _itemToJs(v) {
+      if (v !== null && typeof v === 'object') {
+        const p = _safeParse(v);
+        if (p && typeof p === 'object' && typeof p.k === 'string') return ALBInternal.albToJs(p);
+        return p;
+      }
+      return v;
+    }
+
+    makeList(args) {
+      try {
+        const items = getDynamicArgs(args);
+        return new AlbWrapper(items.map(v => this._itemToJs(v)));
+      } catch (e) {
+        if (_errorMode === 'report') logToConsole('创建列表积木出错: ' + e.message, 'warn');
+        return new AlbWrapper(ALBInternal.NIL);
+      }
+    }
+
+    makeMap(args) {
+      try {
+        const vals = getDynamicArgs(args);
+        const obj = {};
+        for (let i = 0; i + 1 < vals.length; i += 2) {
+          obj[Cast.toString(vals[i])] = this._itemToJs(vals[i + 1]);
+        }
+        return new AlbWrapper(obj);
+      } catch (e) {
+        if (_errorMode === 'report') logToConsole('创建字典积木出错: ' + e.message, 'warn');
+        return new AlbWrapper(ALBInternal.NIL);
+      }
+    }
+
+    // 返回值展示：对象（ALB 值或普通 JS 值）转为 JSON 字符串，其余原样返回
     _displayReturn(v) {
-      if (v && typeof v === 'object' && v.k) {
-        try { return JSON.stringify(ALBInternal.albToJs(v)); } catch (e) { return ''; }
+      if (v && typeof v === 'object') {
+        try { return JSON.stringify(typeof v.k === 'string' ? _albDisplayJs(v) : v); } catch (e) { return ''; }
       }
       return v;
     }
@@ -942,7 +2088,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       this._stopped = false; // 用户主动执行，清除停止标志
       this._syncHatFunctions();
       const code = Cast.toString(args.CODE);
-      const vars = Cast.toString(args.VARS);
+      const vars = args.VARS;
       const threadId = Cast.toString(args.THREAD) || util.thread?.topBlock || ('__tmp_' + Math.random());
       const asyncRaw = Cast.toString(args.ASYNC);
       const isAsync = asyncRaw === 'async' || asyncRaw === '直接运行';
@@ -956,7 +2102,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
         injectVars(alb, vars);
         result = alb.run(code); // 函数调用异步触发帽子，线程纳入_pendingHatThreads
       } catch (e) {
-        if (_errorMode === 'report') logToConsole('运行出错: ' + e.message);
+        if (_errorMode === 'report') logToConsole('运行出错: ' + e.message, 'warn');
       }
       const hatThreads = this._pendingHatThreads.slice();
       if (result && result.output && result.output.length) result.output.forEach(l => logToConsole(l));
@@ -1028,7 +2174,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       this._stopped = false; // 用户主动执行，清除停止标志
       this._syncHatFunctions();
       const expr = Cast.toString(args.EXPR);
-      const vars = Cast.toString(args.VARS);
+      const vars = args.VARS;
       const threadId = Cast.toString(args.THREAD) || util.thread?.topBlock || ('__tmp_' + Math.random());
       this._currentThreadId = threadId; // 供函数调用触发帽子时注入THREAD参数
       const alb = this._getThread(threadId);
@@ -1038,9 +2184,10 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
         injectVars(alb, vars);
         result = alb.eval(expr); // 函数调用异步触发帽子，线程纳入_pendingHatThreads
       } catch (e) {
-        if (_errorMode === 'report') logToConsole('表达式出错: ' + e.message);
+        if (_errorMode === 'report') logToConsole('表达式出错: ' + e.message, 'warn');
         return '';
       }
+      if (alb.output && alb.output.length) alb.output.forEach(l => logToConsole(l));
       const hatThreads = this._pendingHatThreads.slice();
       if (hatThreads.length > 0) {
         // 表达式含函数调用：等待帽子完成（可停止），返回捕获的返回值
