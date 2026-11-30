@@ -1034,6 +1034,63 @@ function registerBuiltins(env) {
   reg('json-parse', (a) => { try { const obj = JSON.parse(valStr(a[0])); return jsToAlb(obj); } catch { return NIL; } });
   reg('json-serialize', (a) => vStr(JSON.stringify(albToJs(a[0]))));
   reg('time-now-ms', (a) => vNum(Date.now()));
+  // ===== 扩展内置函数：数学 / 常量 / 类型谓词 / 列表 / 字典 / 字符串 / 高阶 =====
+  reg('asin', (a) => vNum(Math.asin(a[0].n)));
+  reg('acos', (a) => vNum(Math.acos(a[0].n)));
+  reg('atan', (a) => vNum(Math.atan(a[0].n)));
+  reg('atan2', (a) => vNum(Math.atan2(a[0].n, a[1].n)));
+  reg('log', (a) => vNum(Math.log(a[0].n)));
+  reg('exp', (a) => vNum(Math.exp(a[0].n)));
+  reg('sign', (a) => vNum(Math.sign(a[0].n)));
+  reg('trunc', (a) => vNum(Math.trunc(a[0].n)));
+  reg('cbrt', (a) => vNum(Math.cbrt(a[0].n)));
+  reg('hypot', (a) => vNum(Math.hypot(...a.map(v => v.n))));
+  env.setConst('pi', vNum(Math.PI));
+  env.setConst('e', vNum(Math.E));
+  env.setConst('true', vNum(1));
+  env.setConst('false', vNum(0));
+  env.setConst('nil', NIL);
+  const pred = (name, test) => reg(name, (a) => vNum(a.length && test(a[0]) ? 1 : 0));
+  pred('num?', (v) => v.k === 'num');
+  pred('str?', (v) => v.k === 'str' && !v.sym);
+  pred('sym?', (v) => v.k === 'str' && !!v.sym);
+  pred('list?', (v) => v.k === 'list');
+  pred('map?', (v) => v.k === 'map');
+  pred('vector?', (v) => v.k === 'vector');
+  pred('fn?', (v) => v.k === 'fn');
+  pred('struct?', (v) => v.k === 'struct');
+  pred('nil?', (v) => !v || v.k === 'nil');
+  pred('empty?', (v) => !v || v.k === 'nil' || (v.k === 'str' && !v.s.length) || (v.k === 'list' && !v.list.length) || (v.k === 'map' && !v.map.size) || (v.k === 'vector' && !v.vec.length));
+  pred('zero?', (v) => v.k === 'num' && v.n === 0);
+  pred('even?', (v) => v.k === 'num' && v.n % 2 === 0);
+  pred('odd?', (v) => v.k === 'num' && Math.abs(v.n % 2) === 1);
+  reg('reverse', (a) => vList(a.length && a[0].k === 'list' ? a[0].list.slice().reverse() : []));
+  reg('sort', (a, e) => { if (!a.length || a[0].k !== 'list') return vList([]); const arr = a[0].list.slice(); const cmp = a.length > 1 && a[1].k === 'fn' ? a[1] : null; arr.sort((x, y) => cmp ? (funcCall(cmp, [x, y], e).n || 0) : (x.k === 'num' && y.k === 'num' ? x.n - y.n : (valStr(x) < valStr(y) ? -1 : valStr(x) > valStr(y) ? 1 : 0))); return vList(arr); });
+  reg('slice', (a) => { if (!a.length || a[0].k !== 'list') return vList([]); const start = a.length > 1 ? a[1].n : 0; const end = a.length > 2 ? a[2].n : undefined; return vList(a[0].list.slice(start, end)); });
+  reg('concat', (a) => { const r = []; for (const v of a) if (v.k === 'list') r.push(...v.list); return vList(r); });
+  reg('index-of', (a) => { if (a.length < 2 || a[0].k !== 'list') return vNum(-1); const target = valStr(a[1]); for (let i = 0; i < a[0].list.length; i++) if (valStr(a[0].list[i]) === target) return vNum(i); return vNum(-1); });
+  reg('contains?', (a) => vNum(a.length >= 2 && a[0].k === 'list' && a[0].list.some(v => valStr(v) === valStr(a[1])) ? 1 : 0));
+  reg('take', (a) => vList(a.length && a[0].k === 'list' ? a[0].list.slice(0, Math.max(0, a[1].n)) : []));
+  reg('drop', (a) => vList(a.length && a[0].k === 'list' ? a[0].list.slice(Math.max(0, a[1].n)) : []));
+  reg('flatten', (a) => { const r = []; if (a.length && a[0].k === 'list') for (const v of a[0].list) { if (v.k === 'list') r.push(...v.list); else r.push(v); } return vList(r); });
+  reg('unique', (a) => { if (!a.length || a[0].k !== 'list') return vList([]); const seen = new Set(); const r = []; for (const v of a[0].list) { const key = valStr(v); if (!seen.has(key)) { seen.add(key); r.push(v); } } return vList(r); });
+  reg('last', (a) => a.length && a[0].k === 'list' && a[0].list.length ? a[0].list[a[0].list.length - 1] : NIL);
+  reg('sum', (a) => { let r = 0; if (a.length && a[0].k === 'list') for (const v of a[0].list) r += v.n || 0; return vNum(r); });
+  reg('product', (a) => { let r = 1; if (a.length && a[0].k === 'list') for (const v of a[0].list) r *= v.n || 1; return vNum(r); });
+  reg('list->vec', (a) => vVector(a.length && a[0].k === 'list' ? a[0].list.slice() : []));
+  reg('vec->list', (a) => vList(a.length && a[0].k === 'vector' ? a[0].vec.slice() : []));
+  reg('map-keys', (a) => vList(a.length && a[0].k === 'map' ? Array.from(a[0].map.keys()).map(k => vStr(k)) : []));
+  reg('map-values', (a) => vList(a.length && a[0].k === 'map' ? Array.from(a[0].map.values()) : []));
+  reg('map-has?', (a) => vNum(a.length >= 2 && a[0].k === 'map' && a[0].map.has(valStr(a[1])) ? 1 : 0));
+  reg('map-del', (a) => { if (a.length < 2 || a[0].k !== 'map') return NIL; const m = new Map(a[0].map); m.delete(valStr(a[1])); return vMap(m); });
+  reg('map-merge', (a) => { const m = new Map(); for (const v of a) if (v.k === 'map') for (const [k, val] of v.map) m.set(k, val); return vMap(m); });
+  reg('str-repeat', (a) => vStr(valStr(a[0]).repeat(Math.max(0, a.length > 1 ? a[1].n : 0))));
+  reg('str-reverse', (a) => vStr(valStr(a[0]).split('').reverse().join('')));
+  reg('str-starts?', (a) => vNum(a.length >= 2 && valStr(a[0]).startsWith(valStr(a[1])) ? 1 : 0));
+  reg('str-ends?', (a) => vNum(a.length >= 2 && valStr(a[0]).endsWith(valStr(a[1])) ? 1 : 0));
+  reg('char-at', (a) => { const s = valStr(a[0]); const i = a.length > 1 ? a[1].n : 0; return vStr(i >= 0 && i < s.length ? s[i] : ''); });
+  reg('apply', (a, e) => { if (!a.length || a[0].k !== 'fn') throw new ALBError('TypeError', 'apply: expected function'); return funcCall(a[0], a.length > 1 && a[1].k === 'list' ? a[1].list.slice() : [], e); });
+  reg('identity', (a) => a.length ? a[0] : NIL);
   reg('break', () => { throw new BreakSignal(); });
 }
 function jsToAlb(obj) { if (obj === null || obj === undefined) return NIL; if (typeof obj === 'number') return vNum(obj); if (typeof obj === 'string') return vStr(obj); if (typeof obj === 'boolean') return vNum(obj ? 1 : 0); if (Array.isArray(obj)) return vList(obj.map(jsToAlb)); if (typeof obj === 'object') { const m = new Map(); for (const [k, v] of Object.entries(obj)) m.set(k, jsToAlb(v)); return vMap(m); } return NIL; }
@@ -1167,7 +1224,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
   // ========== 状态 ==========
   let _errorMode = 'report'; // 'report' 或 'silent'
   let _definedFunctions = {};
-  let _debugMode = 1; // 调试日志开关（排查完可改 false）
+  let _debugMode = 0; // 调试日志开关（排查完可改 false）
 
   // ========== 创建 ALB 解释器 ==========
   function createInterpreter() {
@@ -2085,6 +2142,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
 
     // ========== 运行代码（等待完成/直接运行；帽子由runtime正常推进，等待用async轮询，可停止） ==========
     async runCode(args, util) {
+      console.log(runtime); 
       this._stopped = false; // 用户主动执行，清除停止标志
       this._syncHatFunctions();
       const code = Cast.toString(args.CODE);
@@ -2093,7 +2151,6 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       const asyncRaw = Cast.toString(args.ASYNC);
       const isAsync = asyncRaw === 'async' || asyncRaw === '直接运行';
       const alb = this._getThread(threadId);
-      debugLog('运行代码 thread=' + threadId + ' async=' + isAsync + ' code=' + code + ' vars=' + vars);
       this._threadRunning[threadId] = true;
       this._currentThreadId = threadId; // 供函数调用触发帽子时注入THREAD参数
       this._pendingHatThreads = [];

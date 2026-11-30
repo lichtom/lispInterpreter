@@ -1,19 +1,21 @@
 # Lisp 解释器（lispInterpreter）
 
-一个嵌入 **ALB.js** Lisp 内核的 Scratch 改版（CCW / TurboWarp 系）扩展。它让你在 Scratch 积木里直接书写并运行 Lisp 代码：定义函数、管理多线程解释器、注入变量、读取返回值，并把 Lisp 的表达能力带进图形化编程。
+一个嵌入 **ALB.js** Lisp 内核的 Scratch 改版 CCW 扩展。它让你在 Scratch 积木里直接书写并运行 Lisp 代码：定义函数、管理多线程解释器、注入变量、读取返回值，并把 Lisp 的表达能力带进图形化编程。
 
-> 详细文档见 **[docs.html](./docs.html)**（语法、内置函数、特殊形式、全部积木说明与示例）。
+[文档点这里](https://lichtom.github.io/lispInterpreter/docs.html)
+[仓库点这里](https://www.github.com/lichtom/lispInterpreter)
+
 
 ## 特性
 
 - **完整 Lisp 内核**：数字 / 字符串 / 符号 / 列表 / 向量 / 字典 / 结构体，支持 `let`、`define`、`func`、`cond`、`if`、`while`、`for-i`、`match`、`try`、`defmacro`、`struct` 等特殊形式。
-- **55+ 内置函数**：算术、比较、逻辑、数学、列表、字符串、高阶函数（`map`/`filter`/`fold`）、字典、JSON、错误处理等。
+- **100+ 内置函数**：算术、比较、逻辑、数学（含反三角/对数/指数）、类型谓词、列表（排序/切片/去重/展平/求和等）、字符串、高阶函数（`map`/`filter`/`fold`/`apply`）、字典（键值查询/删除/合并）、JSON、错误处理等；内置常量 `pi` `e` `true` `false` `nil`。
 - **两种函数定义方式**：
   - 帽子脚本函数：`定义` 帽子下接 Scratch 脚本，调用时异步触发帽子；
   - ALB 代码函数：`注册函数 ... 代码 [CODE]`，函数体即 Lisp 代码，调用时同步执行并返回结果。
 - **多线程解释器**：`创建线程` 得到独立解释器实例，互不干扰；可查询运行状态、变量、函数与返回值。
 - **可停止的异步执行**：函数帽子由 runtime 正常逐帧推进，`运行` 积木用轮询等待，红停止按钮可随时中断。
-- **字符串插值与多行文本**：反引号 `` `hello ${name}` ``、 heredoc `<<EOF ... EOF`。
+- **字符串插值与多行文本**：反引号 `` `hello ${name}` ``、 heredoc `&lt;&lt;EOF ... EOF`。
 - **ALB 值构造积木（高级组）**：数字 / 字符串 / 符号 / 列表 / 字典 / 向量 / **函数 lambda** / 结构体 / 空值，补齐全部 Lisp 值类型；返回包装对象，点击有 HTML 预览，嵌入「返回值」/「附带变量」即把真实对象传给 Lisp。
 - **可扩展工具积木（工具组）**：`创建列表` / `创建字典` 点 +/− 动态增减参数项，返回普通 JS 数组/对象。
 - **输入兼容与控制台输出**：JSON 输入框兼容 SafeObject 等 String 包装类（自动递归解包）；`print` 与报错输出到 Gandi 控制台（logSystem）。
@@ -84,19 +86,15 @@
 
 ## 安装
 
-本扩展为自定义扩展（`src/extension.js`，扩展 ID `lispInterpreter`）。在 CCW / 支持自定义扩展的 Scratch 改版中，通过「加载自定义扩展」选择 `src` 目录的 `extension.js` 即可。
+本扩展为自定义扩展（`extension.js`，扩展 ID `lispInterpreter`）。在 CCW / 支持自定义扩展的 Scratch 改版中，通过「加载自定义扩展」选择本目录的 `extension.js` 即可。
 
 ## 目录结构
 
 ```
 lispInterpreter/
-├── src/
-│   ├── extension.js   # 扩展本体（ALB 内核 + Scratch 积木）
-│   └── alb.js         # ALB 语言纯 JS 解释器内核
-├── images/            # 积木截图与演示图片
-├── index.html         # 扩展介绍页
-├── README.md          # 本简介
-└── docs.html          # 详细文档（语法 / 函数 / 积木）
+├── extension.js   # 扩展本体（ALB 内核 + Scratch 积木）
+├── README.md      # 本简介
+└── docs.html      # 详细文档（语法 / 函数 / 积木）
 ```
 
 ## 许可
