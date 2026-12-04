@@ -77,6 +77,7 @@
     <li><a href="#threadmodel">线程模型</a></li>
     <li><a href="#return">返回值机制</a></li>
     <li><a href="#advanced">高级：ALB 值构造</a></li>
+    <li><a href="#interpreter">解释器：方言选择</a></li>
     <li><a href="#tools">工具：可扩展积木</a></li>
     <li><a href="#wrapper">值包装与预览</a></li>
     <li class="group">实践</li>
@@ -352,7 +353,7 @@ EOF
   </table>
 
   <h2 id="blocks">积木详解</h2>
-  <p>扩展共 26 个积木（另有文档按钮与分组标签），分 <strong>基础 / 高级 / 工具</strong> 三组。类型标记：<span class="tag hat">帽子</span> <span class="tag cmd">命令</span> <span class="tag rep">报告</span> <span class="tag bool">布尔</span>。线程参数 <code>THREAD</code> 留空时作用于主解释器。基础组如下，高级/工具组见后文专节。</p>
+  <p>扩展共 28 个积木（另有文档按钮与分组标签），分 <strong>基础 / 高级 / 解释器 / 工具</strong> 四组。类型标记：<span class="tag hat">帽子</span> <span class="tag cmd">命令</span> <span class="tag rep">报告</span> <span class="tag bool">布尔</span>。线程参数 <code>THREAD</code> 留空时作用于主解释器。基础组如下，其余各组见后文专节。</p>
 
   <div class="block-card">
     <h3>定义函数 <span class="tag hat">帽子</span></h3>
@@ -481,6 +482,21 @@ EOF
     <tr><td><code>空值</code></td><td>无</td><td><code>nil</code></td></tr>
   </table>
   <div class="note">函数积木的闭包挂在主解释器环境，与 <code>let</code>/<code>define</code> 造函数同构；传给 Lisp 后可直接调用，也能作 <code>map</code>/<code>filter</code>/<code>fold</code> 的高阶参数。结构体字段值会逐项转为 ALB 值。</div>
+
+  <h2 id="interpreter">解释器：方言选择</h2>
+  <p>解释器组用于选择/查询当前 Lisp 方言，位于高级组之后。</p>
+  <table>
+    <tr><th>积木</th><th>类型</th><th>说明</th></tr>
+    <tr><td><code>设置解释器为 [TYPE]</code></td><td><span class="tag cmd">命令</span></td><td>下拉菜单：Normal / Scheme / Racket / CommonLisp / Clojure，默认 Normal。<strong>菜单不可放入积木</strong>（acceptReporters: false），只能下拉选择</td></tr>
+    <tr><td><code>获取当前解释器ID</code></td><td><span class="tag rep">报告</span></td><td>返回当前选择的方言 ID（如 <code>Scheme</code>）</td></tr>
+  </table>
+  <h3>与解释器内核的集成</h3>
+  <ul class="tight">
+    <li>切换时同步到主解释器实例，并向 Lisp 环境绑定 <code>*interpreter*</code> 变量，代码里可直接读：<code>(print *interpreter*)</code>；</li>
+    <li>新建线程复制主环境，自动继承当前方言 ID；</li>
+    <li>非法类型拒绝切换，按报错模式输出 warn。</li>
+  </ul>
+  <div class="note">目前五个方言选项共用同一个现成 ALB 内核，ID 记录选择并暴露给 Lisp 侧；后续接入各方言独立内核时，积木接口不变。</div>
 
   <h2 id="tools">工具：可扩展积木</h2>
   <p>工具组积木带<strong>可扩展参数</strong>：点积木上的 +/− 可动态增减输入项（基于公开的可扩展积木模块）。</p>

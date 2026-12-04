@@ -1162,6 +1162,9 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.makeLambda': '函数 参数 [PARAMS] 代码 [BODY]',
     'block.makeStruct': '结构体 [TYPE] 字段 [FIELDS]',
     'block.makeNil': '空值',
+    'label.interpreter': '解释器',
+    'block.setInterpreter': '设置解释器为 [TYPE]',
+    'block.getInterpreterId': '获取当前解释器ID',
     'label.tools': '工具',
     'block.makeList': '创建列表',
     'block.makeMap': '创建字典',
@@ -1205,6 +1208,9 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.makeLambda': 'lambda params [PARAMS] body [BODY]',
     'block.makeStruct': 'struct [TYPE] fields [FIELDS]',
     'block.makeNil': 'nil',
+    'label.interpreter': 'Interpreter',
+    'block.setInterpreter': 'set interpreter to [TYPE]',
+    'block.getInterpreterId': 'current interpreter ID',
     'label.tools': 'Tools',
     'block.makeList': 'create list',
     'block.makeMap': 'create map',
@@ -1225,6 +1231,9 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
   let _errorMode = 'report'; // 'report' 或 'silent'
   let _definedFunctions = {};
   let _debugMode = 0; // 调试日志开关（排查完可改 false）
+
+  // 支持的方言菜单项（现成内核只有 ALB，各方言暂共用同一内核，ID 记录选择）
+  const INTERPRETER_TYPES = ['Normal', 'Scheme', 'Racket', 'CommonLisp', 'Clojure'];
 
   // ========== 创建 ALB 解释器 ==========
   function createInterpreter() {
@@ -1373,6 +1382,9 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
   class LispInterpreter {
     constructor() {
       this._alb = createInterpreter();
+      this._interpreterId = 'Normal'; // 当前解释器方言 ID（setInterpreter/getInterpreterId 积木）
+      this._alb.interpreterId = 'Normal';
+      this._alb.env.setLocal('*interpreter*', ALBInternal.vStr('Normal')); // Lisp 侧可读，新建线程复制环境时自动继承
       this._returnMap = {}; // 返回值存储表（下划线命名，避免与 returnMap 积木方法撞名）
       this._threads = {};
       this._threadSeq = 0;
@@ -1865,6 +1877,27 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
           '---',
           {
             blockType: BlockType.LABEL,
+            text: translate('label.interpreter'),
+          },
+          // 解释器：方言选择（菜单不可放入积木）+ 当前 ID 查询
+          {
+            opcode: 'setInterpreter',
+            blockType: BlockType.COMMAND,
+            text: translate('block.setInterpreter'),
+            arguments: {
+              TYPE: { type: ArgumentType.STRING, menu: 'interpreterTypes', defaultValue: 'Normal' },
+            }
+          },
+          {
+            opcode: 'getInterpreterId',
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
+            text: translate('block.getInterpreterId'),
+            arguments: {}
+          },
+          '---',
+          {
+            blockType: BlockType.LABEL,
             text: translate('label.tools'),
           },
           // 工具：可扩展参数积木（用法与更好的弹窗一致：dynamicArgsInfo 声明 + getDynamicArgs 收集）
@@ -1896,6 +1929,10 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
           },
         ],
         menus: {
+          interpreterTypes: {
+            acceptReporters: false, // 菜单不允许放入积木
+            items: INTERPRETER_TYPES.slice(),
+          },
           checkModeMenu: {
             acceptReporters: false,
             items: [
@@ -2095,6 +2132,22 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
 
     makeNil() {
       return new AlbWrapper(ALBInternal.NIL);
+    }
+
+    // ========== 解释器：方言选择（同步到主解释器实例与 Lisp 环境，各方言暂共用现成 ALB 内核） ==========
+    setInterpreter(args) {
+      const id = Cast.toString(args.TYPE);
+      if (!INTERPRETER_TYPES.includes(id)) {
+        if (_errorMode === 'report') logToConsole('未知解释器类型: ' + id, 'warn');
+        return;
+      }
+      this._interpreterId = id;
+      this._alb.interpreterId = id;
+      this._alb.env.setLocal('*interpreter*', ALBInternal.vStr(id));
+    }
+
+    getInterpreterId() {
+      return this._interpreterId;
     }
 
     // ========== 工具：可扩展参数组装积木（返回普通 JS 列表/对象，动态参数经 getDynamicArgs 按序号收集） ==========
@@ -2312,19 +2365,19 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       disabled: false,
       collaboratorList: [
         {
-            collaborator: "༺ཌༀཉི 李 Tom ༃ༀད༻ @ CCW",
-            collaboratorURL: "https://www.ccw.site/student/63c28c9d058b205e558837ca",
+          collaborator: "༺ཌༀཉི 李 Tom ༃ༀད༻ @ CCW",
+          collaboratorURL: "https://www.ccw.site/student/63c28c9d058b205e558837ca",
         },
       ]
     },
     l10n: {
       "zh-cn": {
-          "extensionName": "LISP 解释器",
-          "description": "高效的模组开发，支持对象、函数和模块"
+        "extensionName": "LISP 解释器",
+        "description": "高效的模组开发，支持对象、函数和模块"
       },
       en: {
-          "extensionName": "LISP Interpreter",
-          "description": "Efficient modding, support for objects, functions, and modules"
+        "extensionName": "LISP Interpreter",
+        "description": "Efficient modding, support for objects, functions, and modules"
       }
     }
   };
