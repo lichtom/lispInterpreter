@@ -855,6 +855,8 @@ function valStr(v) {
   }
   return '?';
 }
+// 将未求值表达式序列化为代码文本（字符串带引号，其余同 valStr），供 lazyArgs 函数传参
+function codeText(v) { if (!v) return 'nil'; if (v.k === 'str') return v.sym ? v.s : JSON.stringify(v.s); if (v.k === 'list') return '(' + v.list.map(codeText).join(' ') + ')'; if (v.k === 'vector') return '#[' + v.vec.map(codeText).join(' ') + ']'; return valStr(v); }
 class ALBError extends Error {
   constructor(type, message, data) { super(message || ''); this.name = 'ALBError'; this.type = type || 'Error'; this.albMessage = message || ''; this.data = data === undefined ? NIL : data; }
   toVal() { return vMap(new Map([['type', vStr(this.type)], ['message', vStr(this.albMessage)], ['data', this.data || NIL]])); }
@@ -895,7 +897,7 @@ class Parser {
   }
   parseAll() { const exprs = []; for (;;) { this.ws(); if (this.eof()) break; const before = this.pos; exprs.push(this.parse()); if (this.pos === before) break; } return exprs; }
 }
-function makeFunc(opts) { return Object.assign({ name: '', native: null, params: [], body: [], closure: null, isNative: false, isMacro: false, doc: '', caps: [], kwParams: [], rest: '', macroBody: null, isStructCtor: false, structFields: [] }, opts || {}); }
+function makeFunc(opts) { return Object.assign({ name: '', native: null, params: [], body: [], closure: null, isNative: false, isMacro: false, doc: '', caps: [], kwParams: [], rest: '', macroBody: null, isStructCtor: false, structFields: [], lazyArgs: false }, opts || {}); }
 function extractDoc(f, env) { if (f.body.length >= 2 && f.body[0].k === 'str' && !f.body[0].sym && f.body[1].k === 'list' && !env.has(f.body[0].s)) { f.doc = f.body[0].s; f.body.shift(); } }
 function isSelfCall(expr, name) { if (!name) return null; if (expr && expr.k === 'list' && expr.list.length && expr.list[0].k === 'str' && expr.list[0].sym && expr.list[0].s === name) return expr; return null; }
 function patMatch(val, pat, env) {
@@ -971,7 +973,7 @@ function evalExpr(expr, env) {
   if (head === 'export') { for (let i = 1; i < items.length; i++) { if (items[i].k === 'str') env.exports.add(items[i].s); } return NIL; }
   if (head === 'struct') { const name = items[1].s; const fieldNames = []; if (items[2].k === 'list') { const flist = items[2].list; const fstart = (flist.length && flist[0].k === 'str' && flist[0].sym && flist[0].s === 'list') ? 1 : 0; for (let fi = fstart; fi < flist.length; fi++) if (flist[fi].k === 'str') fieldNames.push(flist[fi].s); } const ctor = (args) => { const fields = new Map(); for (let i = 0; i < fieldNames.length; i++) fields.set(fieldNames[i], i < args.length ? args[i] : NIL); return vStruct(name, fields); }; const ctorFn = makeFunc({ name, native: ctor, isNative: true, isStructCtor: true, structFields: fieldNames }); env.setLocal(name, vFn(ctorFn)); const pred = (args) => vNum(args.length && args[0].k === 'struct' && args[0].stype === name ? 1 : 0); env.setLocal(name + '?', vFn(makeFunc({ name: name + '?', native: pred, isNative: true }))); for (const fname of fieldNames) { const acc = (args) => { if (!args.length || args[0].k !== 'struct' || args[0].stype !== name) throw new ALBError('TypeError', name + '-' + fname + ': expected ' + name + ' struct'); return args[0].fields.has(fname) ? args[0].fields.get(fname) : NIL; }; env.setLocal(name + '-' + fname, vFn(makeFunc({ name: name + '-' + fname, native: acc, isNative: true }))); } return NIL; }
   if (items[0].k === 'str' && items[0].sym) { const macroFn = env.getMacro(head); if (macroFn && macroFn.k === 'fn' && macroFn.fn.isMacro) { const mf = macroFn.fn; const bindings = new Map(); const unevalArgs = items.slice(1); for (let i = 0; i < mf.params.length; i++) bindings.set(mf.params[i], i < unevalArgs.length ? unevalArgs[i] : NIL); const expanded = macroSubst(mf.macroBody, bindings); const result = evalExpr(expanded, env); if (result.k === 'list' && result.list.length) return evalExpr(result, env); return result; } }
-  const fnVal = evalExpr(items[0], env); if (!fnVal || fnVal.k !== 'fn') throw new ALBError('TypeError', 'Not callable: ' + (fnVal ? valStr(fnVal) : 'nil')); const args = []; for (let i = 1; i < items.length; i++) args.push(evalExpr(items[i], env)); return funcCall(fnVal, args, env);
+  const fnVal = evalExpr(items[0], env); if (!fnVal || fnVal.k !== 'fn') throw new ALBError('TypeError', 'Not callable: ' + (fnVal ? valStr(fnVal) : 'nil')); const args = []; if (fnVal.fn.lazyArgs) { for (let i = 1; i < items.length; i++) args.push(vStr(codeText(items[i]))); } else { for (let i = 1; i < items.length; i++) args.push(evalExpr(items[i], env)); } return funcCall(fnVal, args, env);
 }
 function registerBuiltins(env) {
   const reg = (name, fn) => env.setConst(name, vFn(makeFunc({ name, native: fn, isNative: true })));
@@ -1139,6 +1141,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.defineFunc': '定义 [FUNC] 参数 [PARAMS] 线程 [THREAD]',
     'block.registerFunc': '注册函数 [FUNC] 参数 [PARAMS] [RETURN]',
     'block.registerCode': '注册函数 [FUNC] 参数 [PARAMS] 代码 [CODE]',
+    'block.setFuncLazy': '设置函数 [FUNC] 调用时参数返回代码文本而不计算（类似宏）[ENABLE]',
     'block.runCode': '运行 [CODE] 附带变量 [VARS] 线程 [THREAD] [ASYNC]',
     'block.isThreadRunning': '线程 [THREAD] 正在运行?',
     'block.funcResult': '函数 [FUNC] 的返回值',
@@ -1176,6 +1179,8 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'menu.async.async': '直接运行',
     'menu.return.yes': '有返回值',
     'menu.return.no': '无返回值',
+    'menu.lazy.yes': '是',
+    'menu.lazy.no': '否',
   };
   const en = {
     'ext.name': 'Lisp Interpreter',
@@ -1185,6 +1190,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.defineFunc': 'define [FUNC] params [PARAMS] thread [THREAD]',
     'block.registerFunc': 'register [FUNC] params [PARAMS] [RETURN]',
     'block.registerCode': 'register [FUNC] params [PARAMS] code [CODE]',
+    'block.setFuncLazy': 'set function [FUNC] args as unevaluated code text (macro-like) [ENABLE]',
     'block.runCode': 'run [CODE] with vars [VARS] thread [THREAD] [ASYNC]',
     'block.isThreadRunning': 'thread [THREAD] running?',
     'block.funcResult': 'return value of [FUNC]',
@@ -1222,6 +1228,8 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'menu.async.async': 'async',
     'menu.return.yes': 'return value',
     'menu.return.no': 'no return value',
+    'menu.lazy.yes': 'yes',
+    'menu.lazy.no': 'no',
   };
   const locale = Scratch.translate ? (Scratch.translate.getLocale?.() || 'zh-cn') : 'zh-cn';
   const messages = locale.startsWith('zh') ? zh : en;
@@ -1391,6 +1399,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       this._threadRunning = {}; // 线程ID → 是否正在运行（供“线程正在运行?”积木查询）
       this._pendingHatThreads = []; // 本次ALB运行中函数调用触发的帽子线程（供runCode等待）
       this._currentThreadId = ''; // 当前正在执行ALB的线程ID（供帽子THREAD参数注入）
+      this._hatCacheMode = false; // 重算遍标志：true时帽子函数直接取捕获的返回值，不再触发（供积木层await后重算）
       this._threadResult = {}; // 线程ID → 最近一次运行的返回值
       this._stopped = false; // 项目是否已停止（绿旗重置）
       this._hatThreads = []; // 正在同步执行的帽子线程，停止时统一清理
@@ -1458,12 +1467,19 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       return this._threads[threadId];
     }
 
-    // 在主解释器 + 所有线程解释器注册函数
+    // 在主解释器 + 所有线程解释器注册函数（已标记 lazyArgs 的同步到 vFn）
     _setFuncEverywhere(name, fn) {
+      const lazy = !!(_definedFunctions[name] && _definedFunctions[name].lazyArgs);
       this._alb.setFunc(name, fn);
+      if (lazy) this._markLazy(this._alb, name);
       for (const tid in this._threads) {
-        try { this._threads[tid].setFunc(name, fn); } catch(e) {}
+        try { this._threads[tid].setFunc(name, fn); if (lazy) this._markLazy(this._threads[tid], name); } catch(e) {}
       }
+    }
+
+    // 给解释器里已注册的 vFn 设置 lazyArgs 标记（未注册时静默跳过）
+    _markLazy(alb, name, on = true) {
+      try { const v = alb.env.get(name); if (v && v.k === 'fn') v.fn.lazyArgs = !!on; } catch (e) {}
     }
 
     // 统一的函数调用体：有code执行ALB代码；否则异步触发帽子（runtime正常推进，可停止），由runCode等待
@@ -1485,8 +1501,15 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
           return null;
         }
       }
-      // 函数体=帽子下脚本：异步触发，线程纳入_pendingHatThreads供runCode等待/查询
+      // 函数体=帽子下脚本：CCW原生异步机制（参考lpp/wit_cat）——触发帽子，由积木层await等跑完后用捕获的返回值重算
+      const argsKey = JSON.stringify(callArgs);
+      if (this._hatCacheMode) {
+        // 重算遍：显式注册无返回值的函数第一遍已跑过，不再触发；有返回值且实参与捕获时一致→直接取捕获值（不重复触发）
+        if (m.hasReturn === false) return null;
+        if (m.returnValueArgs === argsKey) return m.returnValue !== undefined ? m.returnValue : null;
+      }
       this._triggerHatAsync(funcName, pObj);
+      m.returnValueArgs = argsKey; // 记录本次触发的实参，重算时据此判断缓存是否有效（实参变了→重新触发）
       return m.returnValue !== undefined ? m.returnValue : null;
     }
 
@@ -1679,6 +1702,16 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
               FUNC: { type: ArgumentType.STRING, defaultValue: 'myFunc' },
               PARAMS: { type: ArgumentType.STRING, defaultValue: '["x","y"]' },
               CODE: { type: ArgumentType.STRING, defaultValue: '(+ x y)' },
+            }
+          },
+          // 设置函数参数不计算（类似宏）：调用时实参以代码文本传入
+          {
+            opcode: 'setFuncLazy',
+            blockType: BlockType.COMMAND,
+            text: translate('block.setFuncLazy'),
+            arguments: {
+              FUNC: { type: ArgumentType.STRING, defaultValue: 'myFunc' },
+              ENABLE: { type: ArgumentType.STRING, menu: 'lazyMenu', defaultValue: 'yes' },
             }
           },
           '---',
@@ -1961,6 +1994,13 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
               { text: translate('menu.return.no'), value: 'none' },
             ]
           },
+          lazyMenu: {
+            acceptReporters: false,
+            items: [
+              { text: translate('menu.lazy.yes'), value: 'yes' },
+              { text: translate('menu.lazy.no'), value: 'no' },
+            ]
+          },
         }
       };
     }
@@ -2036,6 +2076,21 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       _definedFunctions[funcName].hasReturn = true;
       this._setFuncEverywhere(funcName, (...callArgs) => this._callFunc(funcName, callArgs));
       debugLog('已注册ALB函数 ' + funcName + '（调用时同步执行代码）');
+    }
+
+    // ========== 设置函数参数不计算（类似宏）：调用时实参不求值，以代码文本传入函数体 ==========
+    setFuncLazy(args) {
+      const funcName = Cast.toString(args.FUNC);
+      if (!_definedFunctions[funcName]) {
+        if (_errorMode === 'report') logToConsole('函数未注册: ' + funcName, 'warn');
+        return;
+      }
+      const on = Cast.toString(args.ENABLE) !== 'no';
+      _definedFunctions[funcName].lazyArgs = on;
+      // 同步到主解释器与所有线程里已注册的 vFn；之后再注册时 _setFuncEverywhere 会读此标记
+      this._markLazy(this._alb, funcName, on);
+      for (const tid in this._threads) this._markLazy(this._threads[tid], funcName, on);
+      debugLog('已设置 ' + funcName + ' 参数不计算=' + on);
     }
 
     // ========== 返回值（配合定义帽子：保留填入的原始内容，不做 Cast.toString；ALB 包装器解包后存入，停止脚本） ==========
@@ -2195,7 +2250,6 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
 
     // ========== 运行代码（等待完成/直接运行；帽子由runtime正常推进，等待用async轮询，可停止） ==========
     async runCode(args, util) {
-      console.log(runtime); 
       this._stopped = false; // 用户主动执行，清除停止标志
       this._syncHatFunctions();
       const code = Cast.toString(args.CODE);
@@ -2207,25 +2261,35 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       this._threadRunning[threadId] = true;
       this._currentThreadId = threadId; // 供函数调用触发帽子时注入THREAD参数
       this._pendingHatThreads = [];
+      this._hatCacheMode = false;
       let result;
       try {
         injectVars(alb, vars);
-        result = alb.run(code); // 函数调用异步触发帽子，线程纳入_pendingHatThreads
+        result = alb.run(code); // 第一遍：函数调用触发帽子，线程纳入_pendingHatThreads
+        if (isAsync) {
+          // 直接运行：不等待，后台监视帽子线程结束后清除运行态
+          this._watchHatThreads(threadId, this._pendingHatThreads.slice());
+          if (result && result.output && result.output.length) result.output.forEach(l => logToConsole(l));
+          debugLog('运行代码异步启动 thread=' + threadId);
+          return;
+        }
+        // 等待完成：await帽子跑完→用捕获的返回值重算，直到所有函数调用命中缓存（CCW原生异步，参考lpp/wit_cat）
+        let passes = 0;
+        while (this._pendingHatThreads.length > 0 && passes++ < 10 && !this._stopped) {
+          await this._watchHatThreads(threadId, this._pendingHatThreads.slice());
+          this._hatCacheMode = true;
+          this._pendingHatThreads = [];
+          result = alb.run(code);
+        }
       } catch (e) {
         if (_errorMode === 'report') logToConsole('运行出错: ' + e.message, 'warn');
       }
-      const hatThreads = this._pendingHatThreads.slice();
+      this._hatCacheMode = false;
+      // 只输出最终一遍的print（中间遍输出会在最终遍重生成，避免重复）
       if (result && result.output && result.output.length) result.output.forEach(l => logToConsole(l));
-      if (isAsync) {
-        // 直接运行：不等待，后台监视帽子线程结束后清除运行态
-        this._watchHatThreads(threadId, hatThreads);
-        debugLog('运行代码异步启动 thread=' + threadId + ' 帽子线程数=' + hatThreads.length);
-        return;
-      }
-      // 等待完成：async轮询（可停止），帽子由runtime正常推进；返回值已被_watcher捕获到_threadResult
-      await this._watchHatThreads(threadId, hatThreads);
       const retVal = (this._threadResult[threadId] !== undefined) ? this._threadResult[threadId] : (result ? result.result : null);
-      debugLog('运行完成 thread=' + threadId + ' 结果=' + fmt(retVal) + ' 帽子线程数=' + hatThreads.length);
+      this._threadRunning[threadId] = false;
+      debugLog('运行完成 thread=' + threadId + ' 结果=' + fmt(retVal));
     }
 
     // ========== 函数返回值（读最近一次调用捕获的返回值） ==========
@@ -2289,23 +2353,27 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       this._currentThreadId = threadId; // 供函数调用触发帽子时注入THREAD参数
       const alb = this._getThread(threadId);
       this._pendingHatThreads = [];
+      this._hatCacheMode = false;
       let result;
       try {
         injectVars(alb, vars);
-        result = alb.eval(expr); // 函数调用异步触发帽子，线程纳入_pendingHatThreads
+        result = alb.eval(expr); // 第一遍：函数调用触发帽子
+        // 等待帽子跑完→用捕获的返回值重算，直到所有函数调用命中缓存（CCW原生异步，参考lpp/wit_cat）
+        let passes = 0;
+        while (this._pendingHatThreads.length > 0 && passes++ < 10 && !this._stopped) {
+          await this._watchHatThreads(threadId, this._pendingHatThreads.slice());
+          this._hatCacheMode = true;
+          this._pendingHatThreads = [];
+          result = alb.eval(expr);
+        }
       } catch (e) {
         if (_errorMode === 'report') logToConsole('表达式出错: ' + e.message, 'warn');
+        this._hatCacheMode = false;
         return '';
       }
+      this._hatCacheMode = false;
+      // 只输出最终一遍的print（中间遍输出会在最终遍重生成，避免重复）
       if (alb.output && alb.output.length) alb.output.forEach(l => logToConsole(l));
-      const hatThreads = this._pendingHatThreads.slice();
-      if (hatThreads.length > 0) {
-        // 表达式含函数调用：等待帽子完成（可停止），返回捕获的返回值
-        await this._watchHatThreads(threadId, hatThreads);
-        const v = this._threadResult[threadId];
-        debugLog('表达式（等待帽子） thread=' + threadId + ' expr=' + expr + ' 返回值=' + fmt(v));
-        return v === undefined ? '' : this._displayReturn(v);
-      }
       debugLog('表达式 thread=' + threadId + ' expr=' + expr + ' 结果=' + fmt(result));
       if (result === null || result === undefined) return '';
       return typeof result === 'object' ? JSON.stringify(result) : String(result);

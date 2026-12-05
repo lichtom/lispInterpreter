@@ -94,7 +94,7 @@
   <p>本扩展把一个完整的 Lisp 解释器（ALB 内核）嵌入 Scratch。你可以：</p>
   <ul class="tight">
     <li>用 <code>运行</code> / <code>表达式</code> 积木直接执行 Lisp 代码并取得结果；</li>
-    <li>用两种方式定义函数：<strong>帽子脚本函数</strong>（函数体是 Scratch 脚本）与 <strong>ALB 代码函数</strong>（函数体是 Lisp 代码）；</li>
+    <li>用两种方式定义函数：<strong>帽子脚本函数</strong>（函数体是 Scratch 脚本）与 <strong>ALB 代码函数</strong>（函数体是 Lisp 代码），还可把函数设为<strong>宏式调用</strong>（实参传代码文本不求值）；</li>
     <li>创建多个独立的解释器线程，各自拥有变量与函数；</li>
     <li>查询线程运行状态、变量、函数与返回值；</li>
     <li>把 Scratch 变量以 JSON 注入 Lisp 环境；</li>
@@ -353,7 +353,7 @@ EOF
   </table>
 
   <h2 id="blocks">积木详解</h2>
-  <p>扩展共 28 个积木（另有文档按钮与分组标签），分 <strong>基础 / 高级 / 解释器 / 工具</strong> 四组。类型标记：<span class="tag hat">帽子</span> <span class="tag cmd">命令</span> <span class="tag rep">报告</span> <span class="tag bool">布尔</span>。线程参数 <code>THREAD</code> 留空时作用于主解释器。基础组如下，其余各组见后文专节。</p>
+  <p>扩展共 29 个积木（另有文档按钮与分组标签），分 <strong>基础 / 高级 / 解释器 / 工具</strong> 四组。类型标记：<span class="tag hat">帽子</span> <span class="tag cmd">命令</span> <span class="tag rep">报告</span> <span class="tag bool">布尔</span>。线程参数 <code>THREAD</code> 留空时作用于主解释器。基础组如下，其余各组见后文专节。</p>
 
   <div class="block-card">
     <h3>定义函数 <span class="tag hat">帽子</span></h3>
@@ -379,11 +379,26 @@ EOF
   </div>
 
   <div class="block-card">
+    <h3>设置函数参数不计算（类似宏） <span class="tag cmd">命令</span></h3>
+    <img class="block-img" src="images/setFuncToMacro.svg" alt="设置函数 [FUNC] 调用时参数返回代码文本而不计算（类似宏）[是]">
+    <p>把已注册函数设为<strong>宏式调用</strong>：调用时实参<strong>不求值</strong>，以代码文本传入函数体，由函数体决定何时/是否求值。<code>ENABLE</code> 菜单选「是」开启、「否」关闭（恢复普通求值），菜单不可放入积木。</p>
+    <ul class="tight">
+      <li>文本化规则：列表 → 原样代码 <code>(+ 1 2)</code>；字符串 → 带引号 <code>"hi"</code>；符号/数字等 → 原样字面量；</li>
+      <li>对帽子脚本函数与 ALB 代码函数都生效；主解释器与所有线程同步，重新注册函数会保留该标记；</li>
+      <li>函数未注册时按报错模式输出 warn。</li>
+    </ul>
+    <p class="args">FUNC：已注册的函数名 · ENABLE：是 / 否（默认 是）</p>
+    <pre><code>注册函数 [show] 参数 ["x"] [有返回值]   ; 帽子脚本：返回值 [x]
+设置函数 [show] 调用时参数返回代码文本而不计算（类似宏）[是]
+(表达式 [(show (+ 1 2))])    ; =&gt; "(+ 1 2)"（文本，未求值）；选「否」后 =&gt; 3</code></pre>
+  </div>
+
+  <div class="block-card">
     <h3>运行代码 <span class="tag cmd">命令</span></h3>
     <img class="block-img" src="images/runCode.svg" alt="运行 [CODE] 附带变量 [VARS] 线程 [THREAD] [ASYNC]">
     <p>执行一段 Lisp 代码。<code>VARS</code> 是 JSON 对象，运行前注入为变量。<code>ASYNC</code> 控制等待行为：</p>
     <ul class="tight">
-      <li><strong>等待完成</strong>：异步轮询等待代码中触发的函数帽子跑完（可被停止按钮中断），结束后捕获返回值；</li>
+      <li><strong>等待完成</strong>：await 等待代码触发的函数帽子跑完（可被停止按钮中断），再用捕获的返回值<strong>重算代码</strong>，直到所有函数调用都拿到真实结果；控制台只输出最终一遍的 print，不会重复；</li>
       <li><strong>直接运行</strong>：立即返回，帽子在后台运行，用「线程正在运行?」查询状态。</li>
     </ul>
     <p class="args">CODE：默认 <code>(print "hello")</code> · VARS：默认 <code>{}</code> · ASYNC：等待完成 / 直接运行</p>
@@ -392,7 +407,7 @@ EOF
   <div class="block-card">
     <h3>表达式 <span class="tag rep">报告</span></h3>
     <img class="block-img" src="images/expr.svg" alt="表达式 [EXPR] 附带变量 [VARS] 线程 [THREAD]">
-    <p>求值一个表达式并返回结果。<code>VARS</code> 是 JSON 对象，求值前注入为变量（与「运行」积木一致）。若表达式含函数调用（触发帽子），会<strong>异步等待</strong>帽子完成并返回捕获的返回值；纯表达式则同步返回。</p>
+    <p>求值一个表达式并返回结果。<code>VARS</code> 是 JSON 对象，求值前注入为变量（与「运行」积木一致）。若表达式含帽子函数调用，会先触发帽子并<strong>异步等待</strong>其跑完，再用捕获的返回值<strong>重算表达式</strong>（嵌套依赖调用如 <code>(f (g))</code> 会逐层等待重算），最终返回表达式本身的值；纯表达式则同步返回。</p>
     <p class="args">EXPR：默认 <code>(+ 1 2)</code> · VARS：默认 <code>{}</code>，如 <code>{"x":5}</code> 后可直接求值 <code>(* x x)</code></p>
     <pre><code>(表达式 [(+ 1 2)])        ; 3
 (表达式 [(add 3 4)])      ; 7（add 为已注册函数）</code></pre>
@@ -461,6 +476,7 @@ EOF
 
   <h2 id="advanced">高级：ALB 值构造</h2>
   <p>高级组积木全部是 <span class="tag rep">报告</span> 积木，用于在积木里直接构造 ALB（Lisp）值。返回值均为<strong>包装对象</strong>（见 <a href="#wrapper">值包装与预览</a>）：点击可看 HTML 预览，嵌入「返回值」或「附带变量」即可把真正的 Lisp 对象传给调用方。</p>
+  <img class="block-img" src="images/allObject.svg" alt="高级组全部积木：列表 / 字典 / 向量 / 数字 / 字符串 / 符号 / 函数 / 结构体 / 空值">
 
   <h3>JSON 转换三件套</h3>
   <table>
@@ -490,6 +506,8 @@ EOF
     <tr><td><code>设置解释器为 [TYPE]</code></td><td><span class="tag cmd">命令</span></td><td>下拉菜单：Normal / Scheme / Racket / CommonLisp / Clojure，默认 Normal。<strong>菜单不可放入积木</strong>（acceptReporters: false），只能下拉选择</td></tr>
     <tr><td><code>获取当前解释器ID</code></td><td><span class="tag rep">报告</span></td><td>返回当前选择的方言 ID（如 <code>Scheme</code>）</td></tr>
   </table>
+  <img class="block-img" src="images/setInterpreter.svg" alt="设置解释器为 [Normal ▾]">
+  <img class="block-img" src="images/getInterpreterID.svg" alt="获取当前解释器ID">
   <h3>与解释器内核的集成</h3>
   <ul class="tight">
     <li>切换时同步到主解释器实例，并向 Lisp 环境绑定 <code>*interpreter*</code> 变量，代码里可直接读：<code>(print *interpreter*)</code>；</li>
@@ -528,8 +546,8 @@ EOF
     <tr><td>帽子脚本函数</td><td>帽子下的 Scratch 脚本</td><td>异步触发帽子，runtime 逐帧推进</td><td>脚本中的 <code>返回值</code> 积木</td></tr>
     <tr><td>ALB 代码函数</td><td><code>meta.code</code> 中的 Lisp 代码</td><td>同步执行</td><td>代码最后一个表达式的值</td></tr>
   </table>
-  <p>调用时内核判断：若函数有 <code>code</code> 则同步跑代码并返回；否则异步触发对应帽子（按函数名精确过滤线程），由 <code>运行</code>/<code>表达式</code> 等待并捕获返回值。</p>
-  <div class="note">帽子触发使用 <code>startHatsWithParams</code>，fields 用约定键 <code>TEXT</code> 匹配函数名，参数经 <code>PARAMS</code>/<code>THREAD</code> 注入。这是 CCW 的已验证机制。</div>
+  <p>调用时内核判断：若函数有 <code>code</code> 则同步跑代码并返回；否则触发对应帽子（按函数名精确过滤线程）并先返回占位值，由 <code>运行</code>/<code>表达式</code> 积木 <strong>await 帽子跑完 → 捕获返回值 → 缓存模式重算</strong>：重算时帽子函数直接返回捕获值不再触发（实参与捕获时不一致则重新触发），嵌套依赖调用逐层收敛，最多 10 遍。</p>
+  <div class="note">帽子触发使用 <code>startHatsWithParams</code>，fields 用约定键 <code>TEXT</code> 匹配函数名，参数经 <code>PARAMS</code>/<code>THREAD</code> 注入。等待采用 CCW 官方扩展（lpp / wit_cat）同款的可等待 Promise 机制：积木返回 Promise 后调用方线程挂起，帽子由 runtime 逐帧推进，不手动同步推进线程。</div>
 
   <h2 id="threadmodel">线程模型</h2>
   <ul class="tight">
@@ -543,7 +561,7 @@ EOF
   <h2 id="return">返回值机制</h2>
   <ol>
     <li>帽子脚本里的 <code>返回值 [VALUE]</code> 把填入的值<strong>原样</strong>存入 <code>returnMap[topBlock]</code> 并停止脚本（不解析 Lisp 代码）；</li>
-    <li>调用方等待帽子线程结束后，自动把值捕获到 <strong>函数 meta.returnValue</strong> 与 <strong>线程结果</strong>；</li>
+    <li>调用方 await 帽子线程结束后，自动把值捕获到 <strong>函数 meta.returnValue</strong> 与 <strong>线程结果</strong>，并重算表达式让调用点拿到该值；</li>
     <li>用 <code>函数 [FUNC] 的返回值</code> 或 <code>线程 [THREAD] 的返回值</code> 取出。</li>
   </ol>
   <div class="note">把高级/工具组积木（列表/字典/函数/结构体等）嵌入「返回值」时，传给调用方的是<strong>真实对象</strong>：包装器自动解包，Lisp 侧可直接当列表/字典/可调用函数使用，无需再经 JSON 转换。</div>
@@ -584,6 +602,12 @@ EOF
 
 ; 调用方：把函数经「附带变量」注入为 f
 (表达式 [(f 5)] 附带变量 {"f": (函数 [sq] 的返回值)})   ; =&gt; 25</code></pre>
+  <h3>示例 6：宏式参数（传代码文本不求值）</h3>
+  <pre><code>注册函数 [show] 参数 ["x"] [有返回值]   ; 帽子脚本：返回值 [x]
+设置函数 [show] 调用时参数返回代码文本而不计算（类似宏）[是]
+(表达式 [(show (+ 1 2))])    ; =&gt; "(+ 1 2)"（文本）
+设置函数 [show] 调用时参数返回代码文本而不计算（类似宏）[否]
+(表达式 [(show (+ 1 2))])    ; =&gt; 3（恢复普通求值）</code></pre>
 
   <h2 id="faq">常见问题</h2>
   <h4>表达式返回 null / 空？</h4>
@@ -593,7 +617,7 @@ EOF
   <h4>函数停不下来？</h4>
   <p>本扩展用异步轮询等待，红停止按钮可中断。若自定义代码写了死循环，用「设置循环 N 次溢出」限制。</p>
   <h4>调试日志太多？</h4>
-  <p>源码中 <code>_debugMode = true</code> 会输出 <code>[Lisp调试]</code> 日志，排查完可改为 <code>false</code> 关闭。</p>
+  <p>源码中 <code>_debugMode = 1</code> 会输出 <code>[Lisp调试]</code> 日志（只走浏览器 console），排查完可改为 <code>0</code> 关闭。</p>
   <h4>怎么把列表/字典/函数传给 Lisp？</h4>
   <p>三种方式：① 高级组构造积木嵌入「返回值」或「附带变量」；② 工具组「创建列表/创建字典」拼装；③ 直接在「附带变量」写 JSON 文本。都会自动转为 Lisp 值。</p>
   <h4>print 的输出在哪？</h4>

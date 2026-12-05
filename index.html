@@ -125,9 +125,9 @@
     <div class="grid">
       <div class="card"><div class="ico">🧠</div><h3>完整 Lisp 内核</h3><p>数字、字符串、列表、向量、字典、结构体；let / define / func / cond / match / try / defmacro / struct 等特殊形式。</p></div>
       <div class="card"><div class="ico">📦</div><h3>100+ 内置函数</h3><p>算术、比较、逻辑、数学、类型谓词、列表排序/切片/去重、字符串、高阶函数 map / filter / fold / apply、字典与 JSON；内置 pi / e / true / false / nil 常量。</p></div>
-      <div class="card"><div class="ico">🧩</div><h3>两种函数定义</h3><p>帽子脚本函数（函数体是 Scratch 脚本）与 ALB 代码函数（函数体是 Lisp 代码，同步执行）。</p></div>
+      <div class="card"><div class="ico">🧩</div><h3>两种函数定义</h3><p>帽子脚本函数（函数体是 Scratch 脚本）与 ALB 代码函数（函数体是 Lisp 代码，同步执行）；还可设为宏式调用，实参传代码文本不求值。</p></div>
       <div class="card"><div class="ico">🧵</div><h3>多线程解释器</h3><p>创建独立线程，各自拥有变量与函数；查询运行状态、变量、函数与返回值。</p></div>
-      <div class="card"><div class="ico">⏹️</div><h3>可停止的异步</h3><p>函数帽子由 runtime 逐帧推进，轮询等待，红停止按钮随时中断，绝不卡死。</p></div>
+      <div class="card"><div class="ico">⏹️</div><h3>可停止的异步</h3><p>函数帽子由 runtime 逐帧推进，await 跑完后用捕获的返回值重算，红停止按钮随时中断，绝不卡死。</p></div>
       <div class="card"><div class="ico">✨</div><h3>字符串插值</h3><p>反引号 <code>`hi ${name}</code> 插值与 heredoc 多行文本，表达更自然。</p></div>
       <div class="card"><div class="ico">🛠️</div><h3>ALB 值构造积木</h3><p>数字/字符串/符号/列表/字典/向量/<strong>函数 lambda</strong>/结构体/空值，补齐全部 Lisp 类型；点击积木即看 HTML 预览，嵌入返回值把真实对象传给 Lisp。</p></div>
       <div class="card"><div class="ico">➕</div><h3>可扩展工具积木</h3><p>创建列表 / 创建字典，点 +/− 动态增减参数项，返回普通 JS 数组/对象；兼容 SafeObject 等包装输入，print 输出直达 Gandi 控制台。</p></div>
@@ -164,12 +164,13 @@
 
 <section id="blocks">
   <div class="wrap">
-    <h2 class="sec-title">28 个积木</h2>
+    <h2 class="sec-title">29 个积木</h2>
     <p class="sec-sub">基础 / 高级 / 解释器 / 工具四组：定义、运行、查询、配置、值构造、方言选择，一应俱全。<a href="docs.html#blocks">查看逐个说明 →</a></p>
     <div class="chips">
       <span class="chip">定义 [FUNC] 参数 [PARAMS] 线程 [THREAD]</span>
       <span class="chip">注册函数 … [RETURN]</span>
       <span class="chip">注册函数 … 代码 [CODE]</span>
+      <span class="chip">设置函数 … 类似宏 [是▾]</span>
       <span class="chip">运行 [CODE] … [ASYNC]</span>
       <span class="chip">表达式 [EXPR] 附带变量 [VARS] 线程 [THREAD]</span>
       <span class="chip">返回值 [VALUE]</span>
