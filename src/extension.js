@@ -865,7 +865,7 @@ class ALBError extends Error {
 class BreakSignal {}
 const BREAK = new BreakSignal();
 class Env {
-  constructor(parent) { this.vars = new Map(); this.consts = new Set(); this.macros = new Map(); this.exports = new Set(); this.parent = parent || null; }
+  constructor(parent) { this.vars = new Map(); this.consts = new Set(); this.macros = new Map(); this.exports = new Set(); this.parent = parent || null; this.dialect = parent ? parent.dialect : ''; }
   get(name) { if (this.vars.has(name)) return this.vars.get(name); if (this.parent) return this.parent.get(name); throw new ALBError('NameError', 'Undefined: ' + name); }
   set(name, val) { if (this.vars.has(name)) { if (this.consts.has(name)) throw new ALBError('ConstError', 'Cannot modify const: ' + name); this.vars.set(name, val); return; } if (this.parent) { this.parent.set(name, val); return; } this.vars.set(name, val); }
   setLocal(name, val) { this.vars.set(name, val); }
@@ -891,6 +891,7 @@ class Parser {
     if (c === '"') { this.nx(); let s = ''; while (!this.eof() && this.pk() !== '"') { if (this.pk() === '\\') { this.nx(); const e = this.nx(); s += e === 'n' ? '\n' : e === 't' ? '\t' : e === 'r' ? '\r' : e === '\\' ? '\\' : e === '"' ? '"' : e; } else { if (this.pk() === '\n') this.ln++; s += this.nx(); } } if (this.pk() === '"') this.nx(); return vStr(s); }
     if (c === '`') { this.nx(); const after = this.pos; while (!this.eof() && (this.pk() === ' ' || this.pk() === '\t')) this.nx(); if (this.pk() === '(') { this.pos = after; while (!this.eof() && (this.pk() === ' ' || this.pk() === '\t')) this.nx(); const inner = this.parse(); return vList([vSym('quasiquote'), inner]); } this.pos = after; let s = ''; const parts = []; let hasInterp = false; while (!this.eof() && this.pk() !== '`') { if (this.pk() === '$' && this.pos + 1 < this.src.length && this.src[this.pos + 1] === '{') { hasInterp = true; if (s) { parts.push(vStr(s)); s = ''; } this.nx(); this.nx(); let exprStr = ''; let depth = 1; while (!this.eof() && depth > 0) { if (this.pk() === '{') depth++; else if (this.pk() === '}') { depth--; if (depth === 0) { this.nx(); break; } } exprStr += this.nx(); } parts.push(new Parser(exprStr).parse()); } else { if (this.pk() === '\n') this.ln++; s += this.nx(); } } if (this.pk() === '`') this.nx(); if (!hasInterp) return vStr(s); if (s) parts.push(vStr(s)); return vList([vSym('str'), ...parts]); }
     if (c === '<' && this.pos + 1 < this.src.length && this.src[this.pos + 1] === '<') { this.nx(); this.nx(); let delim = ''; while (!this.eof() && !isSpace(this.pk())) delim += this.nx(); if (this.pk() === '\r') this.nx(); if (this.pk() === '\n') { this.ln++; this.nx(); } let content = ''; while (!this.eof()) { let line = ''; while (!this.eof() && this.pk() !== '\n') line += this.nx(); if (this.pk() === '\n') { this.ln++; this.nx(); } if (line.replace(/\s+$/, '') === delim) break; if (content) content += '\n'; content += line; } return vStr(content); }
+    if (c === '#' && this.pos + 1 < this.src.length && this.src[this.pos + 1] === "'") { this.nx(); this.nx(); return vList([vSym('function'), this.parse()]); }
     if (c === "'") { this.nx(); return vList([vSym('quote'), this.parse()]); }
     if (c === ',') { this.nx(); if (this.pk() === '@') { this.nx(); return vList([vSym('unquote-splicing'), this.parse()]); } return vList([vSym('unquote'), this.parse()]); }
     let tok = ''; while (!this.eof() && !isSpace(this.pk()) && this.pk() !== '(' && this.pk() !== ')' && this.pk() !== '\r' && this.pk() !== ',') { tok += this.nx(); } if (!tok) return NIL; const num = tryNumber(tok); if (num !== null && !Number.isNaN(num)) return vNum(num); if (num !== null && Number.isNaN(num)) return vNum(NaN); return vSym(tok);
@@ -941,6 +942,20 @@ function funcCall(fnVal, args, env) {
 let _loopLimit = 10000;
 let _loopCounter = 0;
 function _setLoopLimit(n) { _loopLimit = n; }
+// ===== 模块表：所有解释器/线程共享（name → { env }），模块环境独立无父链 =====
+// 导入=把模块绑定复制到调用方环境（exports 非空时只导入导出名）；删除模块不影响已导入的绑定
+const _modules = new Map();
+function importModule(name, env) {
+  const mod = _modules.get(name);
+  if (!mod) throw new ALBError('ModuleError', 'Module not found: ' + name);
+  const keys = mod.env.exports.size ? [...mod.env.exports] : [...mod.env.vars.keys()];
+  for (const k of keys) {
+    if (!mod.env.vars.has(k)) continue;
+    env.setLocal(k, mod.env.vars.get(k));
+    if (mod.env.consts.has(k)) env.consts.add(k);
+  }
+  return NIL;
+}
 function evalExpr(expr, env) {
   if (!expr || expr.k === 'nil') return NIL;
   if (expr.k === 'num') return expr;
@@ -948,6 +963,8 @@ function evalExpr(expr, env) {
   if (expr.k !== 'list' || expr.list.length === 0) return expr;
   const items = expr.list;
   const head = (items[0].k === 'str') ? items[0].s : '';
+  // 方言兼容层：求值前把方言语法改写为内核形式（Scheme/Racket/CommonLisp，见 installDialectBindings）
+  if (env.dialect && env.dialect !== 'Normal') { const rw = normDialect(items, env.dialect); if (rw !== items) return evalExpr(vList(rw), env); }
   if (head === 'let') { const name = items[1].s; if (items.length >= 5 && items[3].k === 'str' && items[3].sym && items[3].s === '=>') { const f = makeFunc({ name }); if (items[2].k === 'list') { const plist = items[2].list; const start = (plist.length && plist[0].k === 'str' && plist[0].sym && plist[0].s === 'list') ? 1 : 0; for (let i = start; i < plist.length; i++) f.params.push(plist[i].s); } const bodyExpr = items[4]; if (bodyExpr.k === 'list') { const allLists = bodyExpr.list.every(el => el.k === 'list'); f.body = allLists && bodyExpr.list.length ? bodyExpr.list.slice() : [bodyExpr]; } else f.body = [bodyExpr]; extractDoc(f, env); f.closure = env; const v = vFn(f); env.setLocal(name, v); return v; } const val = items.length > 2 ? evalExpr(items[2], env) : NIL; env.setLocal(name, val); return val; }
   if (head === 'define') { if (items[1].k === 'list') { const sig = items[1].list; if (!sig.length) throw new ALBError('SyntaxError', 'define: empty signature'); const name = sig[0].s; const f = makeFunc({ name }); for (let i = 1; i < sig.length; i++) f.params.push(sig[i].s); for (let i = 2; i < items.length; i++) f.body.push(items[i]); extractDoc(f, env); f.closure = env; const v = vFn(f); env.setLocal(name, v); return v; } else { const name = items[1].s; const val = items.length > 2 ? evalExpr(items[2], env) : NIL; env.setLocal(name, val); return val; } }
   if (head === 'let*') { const local = new Env(env); const bindings = items[1].list; for (const b of bindings) { if (b.k !== 'list' || b.list.length < 2) throw new ALBError('SyntaxError', 'let*: expected (name value) pair'); local.setLocal(b.list[0].s, evalExpr(b.list[1], local)); } let r = NIL; for (let i = 2; i < items.length; i++) r = evalExpr(items[i], local); return r; }
@@ -965,8 +982,10 @@ function evalExpr(expr, env) {
   if (head === 'def') return evalExpr(vList([vSym('let'), items[1], items[2]]), env);
   if (head === 'try') { const tryBody = items[1]; const catchClause = items.length > 2 ? items[2] : null; const finallyClause = items.length > 3 ? items[3] : null; let r = NIL; try { r = evalExpr(tryBody, env); } catch (e) { if (catchClause && catchClause.k === 'list' && catchClause.list.length >= 3 && catchClause.list[0].k === 'str' && catchClause.list[0].s === 'catch') { const local = new Env(env); const errVal = e instanceof ALBError ? e.toVal() : vMap({ type: vStr('RuntimeError'), message: vStr(e.message) }); local.setLocal(catchClause.list[1].s, errVal); for (let i = 2; i < catchClause.list.length; i++) r = evalExpr(catchClause.list[i], local); } else throw e; } if (finallyClause) { if (finallyClause.k === 'list' && finallyClause.list.length && finallyClause.list[0].k === 'str' && finallyClause.list[0].s === 'finally') { for (let i = 1; i < finallyClause.list.length; i++) evalExpr(finallyClause.list[i], env); } else evalExpr(finallyClause, env); } return r; }
   if (head === 'match') { const val = evalExpr(items[1], env); for (let i = 2; i + 1 < items.length; i += 2) { const pat = cloneVal(items[i]); const local = new Env(env); if (patMatch(val, pat, local)) { patBind(val, pat, local); return evalExpr(items[i + 1], local); } } throw new ALBError('MatchError', 'No matching pattern for: ' + valStr(val)); }
-  if (head === 'use') { throw new ALBError('ModuleError', 'use not available in web interpreter'); }
+  if (head === 'use') { const name = items.length > 1 ? valStr(items[1]) : ''; if (!name) throw new ALBError('ModuleError', 'use: expected module name'); return importModule(name, env); }
   if (head === 'quote') return items.length > 1 ? items[1] : NIL;
+  if (head === 'function') return items.length > 1 ? evalExpr(items[1], env) : NIL;
+  if (head === 'set!') { const name = items[1].s; const val = items.length > 2 ? evalExpr(items[2], env) : NIL; env.setLocal(name, val); return val; }
   if (head === 'quasiquote') { if (items.length < 2) return NIL; const expand = (tmpl) => { if (!tmpl || tmpl.k !== 'list') return tmpl; if (!tmpl.list.length) return tmpl; if (tmpl.list[0].k === 'str' && tmpl.list[0].s === 'unquote') { if (tmpl.list.length < 2) return NIL; const inner = tmpl.list[1]; if (inner.k === 'str' && inner.sym) return env.has(inner.s) ? env.get(inner.s) : inner; if (inner.k === 'num') return inner; return inner; } const result = []; for (let i = 0; i < tmpl.list.length; i++) { const elem = tmpl.list[i]; if (elem.k === 'list' && elem.list.length && elem.list[0].k === 'str' && elem.list[0].s === 'unquote-splicing') { if (elem.list.length < 2) continue; const inner = elem.list[1]; let spliced = inner; if (inner.k === 'str' && inner.sym && env.has(inner.s)) spliced = env.get(inner.s); if (spliced.k === 'list') result.push(...spliced.list); else if (spliced.k === 'vector') result.push(...spliced.vec); } else result.push(expand(elem)); } return vList(result); }; return expand(items[1]); }
   if (head === 'list') { const r = []; for (let i = 1; i < items.length; i++) r.push(evalExpr(items[i], env)); return vList(r); }
   if (head === 'defmacro') { const name = items[1].s; const f = makeFunc({ name, isMacro: true }); if (items[2].k === 'list') { const plist = items[2].list; const start = (plist.length && plist[0].k === 'str' && plist[0].sym && plist[0].s === 'list') ? 1 : 0; for (let i = start; i < plist.length; i++) f.params.push(plist[i].s); } if (items.length > 3) { const bodyExprs = items.slice(3); f.macroBody = bodyExprs.length === 1 ? bodyExprs[0] : vList([vSym('do'), ...bodyExprs]); } else f.macroBody = NIL; env.macros.set(name, vFn(f)); return NIL; }
@@ -981,7 +1000,7 @@ function registerBuiltins(env) {
   reg('prints', (a) => { console.log(a.map(valStr).join(' ')); return NIL; });
   reg('type', (a) => { if (!a.length) return vStr('nil'); const v = a[0]; if (v.k === 'struct') return vStr(v.stype); return vStr(v.k === 'str' && v.sym ? 'sym' : v.k); });
   reg('len', (a) => { if (!a.length) return vNum(0); const v = a[0]; if (v.k === 'str') return vNum(v.s.length); if (v.k === 'list') return vNum(v.list.length); if (v.k === 'map') return vNum(v.map.size); if (v.k === 'vector') return vNum(v.vec.length); if (v.k === 'struct') return vNum(v.fields.size); return vNum(0); });
-  reg('+', (a) => { if (a.length >= 2 && (a[0].k === 'str' || a[1].k === 'str')) return vStr(valStr(a[0]) + valStr(a[1])); let r = 0; for (const v of a) r += v.n || 0; return vNum(r); });
+  reg('+', (a) => { if (a.length >= 2 && (a[0].k === 'str' || a[1].k === 'str')) { const s = valStr(a[0]) + valStr(a[1]); if (s.length > 1000000) throw new ALBError('RangeError', 'string too long (max 1000000)'); return vStr(s); } let r = 0; for (const v of a) r += v.n || 0; return vNum(r); });
   reg('-', (a) => { if (a.length === 1) return vNum(-a[0].n); let r = a[0].n; for (let i = 1; i < a.length; i++) r -= a[i].n; return vNum(r); });
   reg('*', (a) => { let r = 1; for (const v of a) r *= v.n || 1; return vNum(r); });
   reg('/', (a) => { if (a.length < 2 || a[1].n === 0) throw new ALBError('ArithmeticError', 'Division error'); return vNum(a[0].n / a[1].n); });
@@ -1013,7 +1032,7 @@ function registerBuiltins(env) {
   reg('cons', (a) => { const l = a[1].list.slice(); l.unshift(a[0]); return vList(l); });
   reg('nth', (a) => { const i = a[1].n; return i >= 0 && i < a[0].list.length ? a[0].list[i] : NIL; });
   reg('push', (a) => { const l = a[0].list.slice(); l.push(a[1]); return vList(l); });
-  reg('range', (a) => { const start = a.length > 1 ? a[0].n : 0; const end = a.length > 1 ? a[1].n : a[0].n; const step = a.length > 2 ? a[2].n : 1; const r = []; for (let i = start; step > 0 ? i < end : i > end; i += step) r.push(vNum(i)); return vList(r); });
+  reg('range', (a) => { const start = a.length > 1 ? a[0].n : 0; const end = a.length > 1 ? a[1].n : a[0].n; const step = a.length > 2 ? a[2].n : 1; if (!step || !Number.isFinite(step)) throw new ALBError('RangeError', 'range: step must be a non-zero finite number'); const count = Math.max(0, Math.ceil((end - start) / step)); if (count > 1000000) throw new ALBError('RangeError', 'range: too many elements (max 1000000)'); const r = []; for (let i = start; step > 0 ? i < end : i > end; i += step) r.push(vNum(i)); return vList(r); });
   reg('str', (a) => vStr(a.map(valStr).join('')));
   reg('num', (a) => { try { return vNum(parseFloat(valStr(a[0]))); } catch { return vNum(0); } });
   reg('substr', (a) => vStr(a[0].s.substring(a[1].n, a.length > 2 ? a[1].n + a[2].n : undefined)));
@@ -1069,7 +1088,7 @@ function registerBuiltins(env) {
   reg('reverse', (a) => vList(a.length && a[0].k === 'list' ? a[0].list.slice().reverse() : []));
   reg('sort', (a, e) => { if (!a.length || a[0].k !== 'list') return vList([]); const arr = a[0].list.slice(); const cmp = a.length > 1 && a[1].k === 'fn' ? a[1] : null; arr.sort((x, y) => cmp ? (funcCall(cmp, [x, y], e).n || 0) : (x.k === 'num' && y.k === 'num' ? x.n - y.n : (valStr(x) < valStr(y) ? -1 : valStr(x) > valStr(y) ? 1 : 0))); return vList(arr); });
   reg('slice', (a) => { if (!a.length || a[0].k !== 'list') return vList([]); const start = a.length > 1 ? a[1].n : 0; const end = a.length > 2 ? a[2].n : undefined; return vList(a[0].list.slice(start, end)); });
-  reg('concat', (a) => { const r = []; for (const v of a) if (v.k === 'list') r.push(...v.list); return vList(r); });
+  reg('concat', (a) => { const r = []; for (const v of a) if (v.k === 'list') { if (r.length + v.list.length > 1000000) throw new ALBError('RangeError', 'concat: list too long (max 1000000)'); for (const x of v.list) r.push(x); } return vList(r); });
   reg('index-of', (a) => { if (a.length < 2 || a[0].k !== 'list') return vNum(-1); const target = valStr(a[1]); for (let i = 0; i < a[0].list.length; i++) if (valStr(a[0].list[i]) === target) return vNum(i); return vNum(-1); });
   reg('contains?', (a) => vNum(a.length >= 2 && a[0].k === 'list' && a[0].list.some(v => valStr(v) === valStr(a[1])) ? 1 : 0));
   reg('take', (a) => vList(a.length && a[0].k === 'list' ? a[0].list.slice(0, Math.max(0, a[1].n)) : []));
@@ -1086,7 +1105,7 @@ function registerBuiltins(env) {
   reg('map-has?', (a) => vNum(a.length >= 2 && a[0].k === 'map' && a[0].map.has(valStr(a[1])) ? 1 : 0));
   reg('map-del', (a) => { if (a.length < 2 || a[0].k !== 'map') return NIL; const m = new Map(a[0].map); m.delete(valStr(a[1])); return vMap(m); });
   reg('map-merge', (a) => { const m = new Map(); for (const v of a) if (v.k === 'map') for (const [k, val] of v.map) m.set(k, val); return vMap(m); });
-  reg('str-repeat', (a) => vStr(valStr(a[0]).repeat(Math.max(0, a.length > 1 ? a[1].n : 0))));
+  reg('str-repeat', (a) => { const s = valStr(a[0]); const n = Math.max(0, a.length > 1 ? a[1].n : 0); if (s.length * n > 1000000) throw new ALBError('RangeError', 'str-repeat: result too long (max 1000000)'); return vStr(s.repeat(n)); });
   reg('str-reverse', (a) => vStr(valStr(a[0]).split('').reverse().join('')));
   reg('str-starts?', (a) => vNum(a.length >= 2 && valStr(a[0]).startsWith(valStr(a[1])) ? 1 : 0));
   reg('str-ends?', (a) => vNum(a.length >= 2 && valStr(a[0]).endsWith(valStr(a[1])) ? 1 : 0));
@@ -1097,8 +1116,467 @@ function registerBuiltins(env) {
 }
 function jsToAlb(obj) { if (obj === null || obj === undefined) return NIL; if (typeof obj === 'number') return vNum(obj); if (typeof obj === 'string') return vStr(obj); if (typeof obj === 'boolean') return vNum(obj ? 1 : 0); if (Array.isArray(obj)) return vList(obj.map(jsToAlb)); if (typeof obj === 'object') { const m = new Map(); for (const [k, v] of Object.entries(obj)) m.set(k, jsToAlb(v)); return vMap(m); } return NIL; }
 function albToJs(v) { if (!v || v.k === 'nil') return null; if (v.k === 'num') return v.n; if (v.k === 'str') return v.s; if (v.k === 'list') return v.list.map(albToJs); if (v.k === 'map') { const obj = {}; for (const [k, val] of v.map) obj[k] = albToJs(val); return obj; } if (v.k === 'vector') return v.vec.map(albToJs); return null; }
+// ===== 方言兼容层：Scheme/Racket/CommonLisp 语法改写 + 常用绑定 =====
+// 在 ALB 内核上叠加方言兼容层（非完整独立内核）：求值时把方言特殊形式改写为内核形式，
+// 并安装方言常用函数/常量。quote 内的数据不改写；函数体在调用求值时逐层改写。
+function normDialect(items, dialect) {
+  const h = (items[0] && items[0].k === 'str' && items[0].sym) ? items[0].s : '';
+  if (!h) return items;
+  const S = (n) => vSym(n);
+  // 逐层改写 body；无变化时返回 null（保持引用相等，避免 evalExpr 钩子无限递归）
+  const body = (from) => {
+    let changed = false;
+    const out = items.slice(from).map(x => {
+      if (x && x.k === 'list') { const r = normDialect(x.list, dialect); if (r !== x.list) { changed = true; return vList(r); } }
+      return x;
+    });
+    return changed ? out : null;
+  };
+  const scheme = dialect === 'Scheme' || dialect === 'Racket';
+  if (h === 'quote' || h === 'quasiquote' || h === 'defmacro') return items; // 数据/宏体不改写
+  if (scheme) {
+    if (h === 'lambda' && items[1] && items[1].k === 'list') return [S('func'), items[1], ...(body(2) || items.slice(2))];
+    if (h === 'begin') return [S('do'), ...(body(1) || items.slice(1))];
+    if (h === 'unless') return [S('if'), items[1], S('nil'), vList([S('do'), ...(body(2) || items.slice(2))])];
+    if (h === 'and' && items.length > 1) { if (items.length === 2) return [S('identity'), items[1]]; let r = items[items.length - 1]; for (let i = items.length - 2; i >= 1; i--) r = vList([S('if'), items[i], r, S('#f')]); return r.list; }
+    if (h === 'or' && items.length > 1) { let r = S('#f'); for (let i = items.length - 1; i >= 1; i--) { const tmp = S('__or_' + i); r = vList([S('let*'), vList([vList([tmp, items[i]])]), vList([S('if'), tmp, tmp, r])]); } return r.list; }
+    if (h === 'let' && items[1] && items[1].k === 'list') { const bs = items[1].list.map(b => (b && b.k === 'list') ? vList([b.list[0], (b.list[1] && b.list[1].k === 'list') ? vList(normDialect(b.list[1].list, dialect)) : b.list[1]]) : b); return [S('let*'), vList(bs), ...(body(2) || items.slice(2))]; }
+    if (h === 'define' && items[1] && items[1].k === 'list') { const b = body(2); return b ? [S('define'), items[1], ...b] : items; }
+    if ((h === 'let*' || h === 'letrec') && items[1] && items[1].k === 'list') { const b = body(2); return b ? [S(h), items[1], ...b] : items; } // 绑定对是数据，只改写body
+    if (h === 'cond') {
+      let changed = false;
+      const cs = items.slice(1).map(c => {
+        if (c && c.k === 'list' && c.list.length) {
+          let cc = false;
+          const rest = c.list.slice(1).map(x => { if (x && x.k === 'list') { const r = normDialect(x.list, dialect); if (r !== x.list) { cc = true; return vList(r); } } return x; });
+          if (cc) { changed = true; return vList([c.list[0], ...rest]); }
+        }
+        return c;
+      });
+      return changed ? [S('cond'), ...cs] : items;
+    }
+    if (h === 'import' && items.length > 1) return [S('use'), items[1]];
+  }
+  if (dialect === 'CommonLisp') {
+    if (h === 'defun' && items[1] && items[2] && items[2].k === 'list') return [S('define'), vList([items[1], ...items[2].list]), ...(body(3) || items.slice(3))];
+    if (h === 'lambda' && items[1] && items[1].k === 'list') return [S('func'), items[1], ...(body(2) || items.slice(2))];
+    if (h === 'progn') return [S('do'), ...(body(1) || items.slice(1))];
+    if (h === 'unless') return [S('if'), items[1], S('nil'), vList([S('do'), ...(body(2) || items.slice(2))])];
+    if (h === 'setq' || h === 'setf') { const out = [S('do')]; for (let i = 1; i + 1 < items.length; i += 2) out.push(vList([S('set!'), items[i], items[i + 1]])); return out; }
+    if (h === 'incf' || h === 'decf') return [S(h === 'incf' ? '+=' : '-='), items[1], items.length > 2 ? items[2] : vNum(1)];
+    if (h === 'defparameter' || h === 'defvar') return [S('let'), items[1], items.length > 2 ? items[2] : S('nil')];
+    if (h === 'let' && items[1] && items[1].k === 'list') { const bs = items[1].list.map(b => (b && b.k === 'list') ? vList([b.list[0], (b.list[1] && b.list[1].k === 'list') ? vList(normDialect(b.list[1].list, dialect)) : (b.list.length > 1 ? b.list[1] : S('nil'))]) : vList([b, S('nil')])); return [S('let*'), vList(bs), ...(body(2) || items.slice(2))]; }
+    if (h === 'the') return items.length > 2 ? [S('identity'), items[2]] : items;
+    if (h === 'use-package' && items.length > 1) { let m = items[1]; if (m && m.k === 'list' && m.list.length === 2 && m.list[0].k === 'str' && m.list[0].s === 'quote') m = m.list[1]; return [S('use'), m]; }
+  }
+  // 无匹配规则：原样返回。子表达式在各自求值时经过 evalExpr 入口再次改写，无需在此深递归（避免误改数据列表）
+  return items;
+}
+// 安装方言绑定（返回安装的名字列表，供切换时清理）；reg 复用内核注册风格
+function installDialectBindings(env, dialect) {
+  const names = [];
+  const reg = (name, fn) => { env.setLocal(name, vFn(makeFunc({ name, native: fn, isNative: true }))); names.push(name); };
+  const konst = (name, val) => { env.setLocal(name, val); env.consts.add(name); names.push(name); };
+  const alias = (name, target) => { try { env.setLocal(name, env.get(target)); names.push(name); } catch (e) {} };
+  const scheme = dialect === 'Scheme' || dialect === 'Racket';
+  if (scheme) {
+    konst('#t', vNum(1)); konst('#f', vNum(0));
+    alias('display', 'print'); alias('write', 'print'); alias('length', 'len'); alias('append', 'concat');
+    alias('list-ref', 'nth'); alias('list-tail', 'drop'); alias('modulo', '%'); alias('remainder', '%');
+    alias('expt', '^'); alias('string-length', 'len'); alias('number->string', 'str'); alias('string->number', 'num');
+    alias('string-upcase', 'str-upper'); alias('string-downcase', 'str-lower'); alias('symbol->string', 'str');
+    alias('vector->list', 'vec->list'); alias('list->vector', 'list->vec');
+    reg('vector-ref', (a) => { const i = a[1].n; return a[0].k === 'vector' && i >= 0 && i < a[0].vec.length ? a[0].vec[i] : NIL; });
+    reg('vector-length', (a) => vNum(a[0].k === 'vector' ? a[0].vec.length : 0));
+    reg('newline', () => { env.get('print').fn.native([]); return NIL; });
+    reg('null?', (a) => vNum(!a.length || !a[0] || a[0].k === 'nil' || (a[0].k === 'list' && !a[0].list.length) ? 1 : 0));
+    reg('pair?', (a) => vNum(a.length && a[0].k === 'list' && a[0].list.length ? 1 : 0));
+    reg('number?', (a) => vNum(a.length && a[0].k === 'num' ? 1 : 0));
+    reg('string?', (a) => vNum(a.length && a[0].k === 'str' && !a[0].sym ? 1 : 0));
+    reg('symbol?', (a) => vNum(a.length && a[0].k === 'str' && !!a[0].sym ? 1 : 0));
+    reg('boolean?', (a) => vNum(a.length && a[0].k === 'num' && (a[0].n === 0 || a[0].n === 1) ? 1 : 0));
+    reg('procedure?', (a) => vNum(a.length && a[0].k === 'fn' ? 1 : 0));
+    reg('eq?', (a) => vNum(valStr(a[0]) === valStr(a[1]) ? 1 : 0));
+    reg('eqv?', (a) => vNum(valStr(a[0]) === valStr(a[1]) ? 1 : 0));
+    reg('equal?', (a) => vNum(valStr(a[0]) === valStr(a[1]) ? 1 : 0));
+    reg('string=?', (a) => vNum(valStr(a[0]) === valStr(a[1]) ? 1 : 0));
+    reg('string-append', (a) => vStr(a.map(valStr).join('')));
+    reg('substring', (a) => vStr(valStr(a[0]).substring(a[1].n, a.length > 2 ? a[2].n : undefined)));
+    reg('string->symbol', (a) => vSym(valStr(a[0])));
+    reg('quotient', (a) => vNum(Math.trunc(a[0].n / a[1].n)));
+    reg('gcd', (a) => { const g = (x, y) => y ? g(y, x % y) : Math.abs(x); return vNum(a.reduce((acc, v) => g(acc, v.n), 0)); });
+    reg('lcm', (a) => { const g = (x, y) => y ? g(y, x % y) : Math.abs(x); return vNum(a.reduce((acc, v) => acc ? Math.abs(acc * v.n) / g(acc, v.n) : Math.abs(v.n), 0)); });
+    reg('positive?', (a) => vNum(a[0].n > 0 ? 1 : 0));
+    reg('negative?', (a) => vNum(a[0].n < 0 ? 1 : 0));
+    reg('member', (a) => { if (!a[0] || a[0].k !== 'list') return vNum(0); const l = a[0].list; for (let i = 0; i < l.length; i++) if (valStr(l[i]) === valStr(a[1])) return vList(l.slice(i)); return vNum(0); });
+    reg('assoc', (a) => { if (!a[0] || a[0].k !== 'list') return vNum(0); for (const p of a[0].list) if (p.k === 'list' && p.list.length && valStr(p.list[0]) === valStr(a[1])) return p; return vNum(0); });
+    reg('for-each', (a, e) => { if (a[1] && a[1].k === 'list') for (const v of a[1].list) funcCall(a[0], [v], e); return NIL; });
+    reg('make-vector', (a) => { const n = Math.max(0, a[0].n | 0); if (n > 1000000) throw new ALBError('RangeError', 'make-vector: too many elements (max 1000000)'); const fill = a.length > 1 ? a[1] : NIL; return vVector(new Array(n).fill(fill)); });
+    reg('void', () => NIL);
+    reg('error', (a) => { throw new ALBError('Error', a.map(valStr).join(' ')); });
+    if (dialect === 'Racket') {
+      reg('add1', (a) => vNum(a[0].n + 1)); reg('sub1', (a) => vNum(a[0].n - 1));
+      alias('displayln', 'print'); alias('first', 'car'); alias('rest', 'cdr');
+      konst('empty', NIL);
+      reg('cons?', (a) => vNum(a.length && a[0].k === 'list' && a[0].list.length ? 1 : 0));
+      reg('void?', (a) => vNum(!a.length || !a[0] || a[0].k === 'nil' ? 1 : 0));
+    }
+  }
+  if (dialect === 'CommonLisp') {
+    konst('t', vNum(1));
+    alias('prin1', 'print'); alias('princ', 'print');
+    reg('1+', (a) => vNum(a[0].n + 1)); reg('1-', (a) => vNum(a[0].n - 1));
+    alias('mod', '%'); alias('rem', '%'); alias('expt', '^'); alias('length', 'len'); alias('append', 'concat');
+    alias('nthcdr', 'drop'); alias('string-upcase', 'str-upper'); alias('string-downcase', 'str-lower');
+    reg('null', (a) => vNum(!a.length || !a[0] || a[0].k === 'nil' ? 1 : 0));
+    reg('atom', (a) => vNum(!a.length || !a[0] || a[0].k !== 'list' ? 1 : 0));
+    reg('consp', (a) => vNum(a.length && a[0].k === 'list' && a[0].list.length ? 1 : 0));
+    reg('listp', (a) => vNum(!a.length || !a[0] || a[0].k === 'nil' || a[0].k === 'list' ? 1 : 0));
+    reg('numberp', (a) => vNum(a.length && a[0].k === 'num' ? 1 : 0));
+    reg('stringp', (a) => vNum(a.length && a[0].k === 'str' && !a[0].sym ? 1 : 0));
+    reg('symbolp', (a) => vNum(a.length && a[0].k === 'str' && !!a[0].sym ? 1 : 0));
+    reg('functionp', (a) => vNum(a.length && a[0].k === 'fn' ? 1 : 0));
+    reg('eq', (a) => vNum(valStr(a[0]) === valStr(a[1]) ? 1 : 0));
+    reg('eql', (a) => vNum(valStr(a[0]) === valStr(a[1]) ? 1 : 0));
+    reg('equal', (a) => vNum(valStr(a[0]) === valStr(a[1]) ? 1 : 0));
+    reg('equalp', (a) => vNum(valStr(a[0]).toLowerCase() === valStr(a[1]).toLowerCase() ? 1 : 0));
+    reg('string=', (a) => vNum(valStr(a[0]) === valStr(a[1]) ? 1 : 0));
+    reg('mapcar', (a, e) => { if (!a[1] || a[1].k !== 'list') return vList([]); return vList(a[1].list.map(v => funcCall(a[0], [v], e))); });
+    reg('funcall', (a, e) => funcCall(a[0], a.slice(1), e));
+    reg('reduce', (a, e) => { let acc = a.length > 2 ? a[2] : (a[1] && a[1].k === 'list' && a[1].list.length ? a[1].list[0] : NIL); const l = a[1] && a[1].k === 'list' ? (a.length > 2 ? a[1].list : a[1].list.slice(1)) : []; for (const v of l) acc = funcCall(a[0], [acc, v], e); return acc; });
+    reg('remove', (a) => { if (!a[1] || a[1].k !== 'list') return vList([]); return vList(a[1].list.filter(v => valStr(v) !== valStr(a[0]))); });
+    reg('member', (a) => { if (!a[1] || a[1].k !== 'list') return NIL; const l = a[1].list; for (let i = 0; i < l.length; i++) if (valStr(l[i]) === valStr(a[0])) return vList(l.slice(i)); return NIL; });
+    reg('assoc', (a) => { if (!a[1] || a[1].k !== 'list') return NIL; for (const p of a[1].list) if (p.k === 'list' && p.list.length && valStr(p.list[0]) === valStr(a[0])) return p; return NIL; });
+    reg('subseq', (a) => { const s = a[0]; if (s.k === 'str') return vStr(s.s.substring(a[1].n, a.length > 2 ? a[2].n : undefined)); if (s.k === 'list') return vList(s.list.slice(a[1].n, a.length > 2 ? a[2].n : undefined)); return NIL; });
+    reg('search', (a) => vNum(valStr(a[1]).indexOf(valStr(a[0]))));
+    reg('concatenate', (a) => { if (a.length > 1 && a[1].k === 'str') return vStr(a.slice(1).map(valStr).join('')); const r = []; for (const v of a.slice(1)) if (v.k === 'list') r.push(...v.list); return vList(r); });
+    let gensymN = 0;
+    reg('gensym', () => vSym('G' + (++gensymN)));
+    reg('boundp', (a, e) => vNum(a.length && a[0].k === 'str' && e.has(a[0].s) ? 1 : 0));
+    reg('fboundp', (a, e) => { if (!a.length || a[0].k !== 'str') return vNum(0); try { const v = e.get(a[0].s); return vNum(v.k === 'fn' ? 1 : 0); } catch (err) { return vNum(0); } });
+    reg('format', (a) => { const dest = a[0]; const ctrl = valStr(a[1]); let ai = 2; const s = ctrl.replace(/~[aA%]/g, (m) => m === '~%' ? '\n' : (ai < a.length ? valStr(a[ai++]) : '')); if (truthy(dest)) { env.get('print').fn.native([vStr(s)]); return NIL; } return vStr(s); });
+    reg('values', (a) => a.length ? a[0] : NIL);
+  }
+  if (dialect === 'JSLike') {
+    // 类JS 用 require("模块名") 导入模块（其余绑定仍来自 ALB 环境）
+    reg('require', (a, e) => importModule(valStr(a[0]), e));
+  }
+  return names;
+}
+// ===== 类JS 方言（JSLike）：JS 子集语法前端 =====
+// 语法是 JS（let/function/if/for/箭头函数/数组/对象/成员访问），但没有 JS 标准库：
+// 标识符只解析到 ALB 环境绑定（print/len/map 等），调用走 funcCall，帽子函数/循环限制照常生效。
+function jsLex(src) {
+  const toks = []; let i = 0, ln = 1;
+  const isIdStart = (c) => /[A-Za-z_$]/.test(c), isIdPart = (c) => /[A-Za-z0-9_$]/.test(c);
+  const OPS = ['===', '!==', '**=', '=>', '==', '!=', '<=', '>=', '&&', '||', '++', '--', '+=', '-=', '*=', '/=', '%=', '**'];
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '\n') { ln++; i++; continue; }
+    if (c === ' ' || c === '\t' || c === '\r' || c === '\f' || c === '\v') { i++; continue; }
+    if (c === '/' && src[i + 1] === '/') { while (i < src.length && src[i] !== '\n') i++; continue; }
+    if (c === '/' && src[i + 1] === '*') { i += 2; while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) { if (src[i] === '\n') ln++; i++; } i += 2; continue; }
+    if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(src[i + 1] || ''))) {
+      let j = i;
+      if (c === '0' && (src[i + 1] === 'x' || src[i + 1] === 'X')) { j = i + 2; while (j < src.length && /[0-9a-fA-F]/.test(src[j])) j++; }
+      else { while (j < src.length && /[0-9.]/.test(src[j])) j++; if (src[j] === 'e' || src[j] === 'E') { j++; if (src[j] === '+' || src[j] === '-') j++; while (j < src.length && /[0-9]/.test(src[j])) j++; } }
+      toks.push({ t: 'num', v: Number(src.slice(i, j)), ln }); i = j; continue;
+    }
+    if (c === '"' || c === "'") {
+      const q = c; i++; let s = '';
+      while (i < src.length && src[i] !== q) { if (src[i] === '\\') { i++; const e = src[i++]; s += e === 'n' ? '\n' : e === 't' ? '\t' : e === 'r' ? '\r' : e; } else { if (src[i] === '\n') ln++; s += src[i++]; } }
+      i++; toks.push({ t: 'str', v: s, ln }); continue;
+    }
+    if (isIdStart(c)) { let j = i; while (j < src.length) { if (isIdPart(src[j])) { j++; continue; } if (src[j] === '-' && /[A-Za-z]/.test(src[j + 1] || '')) { j++; continue; } break; } toks.push({ t: 'id', v: src.slice(i, j), ln }); i = j; continue; } // 连字符后跟字母才并入标识符（str-repeat），否则是减号/自减（a-b、i--）
+    let matched = false;
+    for (const op of OPS) { if (src.startsWith(op, i)) { toks.push({ t: op, ln }); i += op.length; matched = true; break; } }
+    if (matched) continue;
+    if ('+-*/%<>=!?:;,.(){}[]'.includes(c)) { toks.push({ t: c, ln }); i++; continue; }
+    throw new ALBError('SyntaxError', '类JS: unexpected character "' + c + '" (line ' + ln + ')');
+  }
+  toks.push({ t: 'eof', ln });
+  return toks;
+}
+const JS_PREC = { '||': 1, '&&': 2, '==': 3, '!=': 3, '===': 3, '!==': 3, '<': 4, '<=': 4, '>': 4, '>=': 4, '+': 5, '-': 5, '*': 6, '/': 6, '%': 6, '**': 7 };
+class JSParser {
+  constructor(toks) { this.toks = toks; this.pos = 0; this.depth = 0; } // depth：嵌套深度护栏，防深嵌套源码爆栈
+  pk() { return this.toks[this.pos]; }
+  nx() { return this.toks[this.pos++]; }
+  at(t) { return this.pk().t === t; }
+  eat(t) { if (this.at(t)) { this.pos++; return true; } return false; }
+  expect(t) { if (!this.eat(t)) { const tk = this.pk(); throw new ALBError('SyntaxError', '类JS: expected "' + t + '" got "' + (tk.v !== undefined ? tk.v : tk.t) + '" (line ' + tk.ln + ')'); } }
+  semi() { this.eat(';'); }
+  parseProgram() { const body = []; while (!this.at('eof')) body.push(this.stmt()); return { type: 'Program', body }; }
+  block() { this.expect('{'); const body = []; while (!this.at('}') && !this.at('eof')) body.push(this.stmt()); this.expect('}'); return { type: 'Block', body }; }
+  params() { this.expect('('); const ps = []; while (this.at('id')) { ps.push(this.nx().v); if (!this.eat(',')) break; } this.expect(')'); return ps; }
+  stmt() {
+    if (++this.depth > 200) { this.depth--; throw new ALBError('SyntaxError', '类JS: statement nesting too deep (max 200)'); }
+    try { return this.stmtInner(); } finally { this.depth--; }
+  }
+  stmtInner() {
+    const tk = this.pk();
+    if (tk.t === '{') { const b = this.block(); this.semi(); return b; } // 块后分号可选，但不能把后续 else/while 当表达式
+    if (tk.t === 'id') {
+      const w = tk.v;
+      if (w === 'let' || w === 'const' || w === 'var') { this.nx(); const name = this.nx(); if (name.t !== 'id') throw new ALBError('SyntaxError', '类JS: expected variable name (line ' + name.ln + ')'); let init = null; if (this.eat('=')) init = this.expr(); this.semi(); return { type: 'Var', name: name.v, kind: w, init }; }
+      if (w === 'function') { this.nx(); const name = this.nx(); if (name.t !== 'id') throw new ALBError('SyntaxError', '类JS: expected function name'); const ps = this.params(); const body = this.block(); return { type: 'FuncDecl', name: name.v, params: ps, body }; }
+      if (w === 'if') { this.nx(); this.expect('('); const test = this.expr(); this.expect(')'); const cons = this.stmt(); let alt = null; if (this.at('id') && this.pk().v === 'else') { this.nx(); alt = this.stmt(); } return { type: 'If', test, cons, alt }; }
+      if (w === 'while') { this.nx(); this.expect('('); const test = this.expr(); this.expect(')'); return { type: 'While', test, body: this.stmt() }; }
+      if (w === 'do') { this.nx(); const body = this.stmt(); const wt = this.nx(); if (wt.t !== 'id' || wt.v !== 'while') throw new ALBError('SyntaxError', '类JS: expected while after do'); this.expect('('); const test = this.expr(); this.expect(')'); this.semi(); return { type: 'DoWhile', test, body }; }
+      if (w === 'for') {
+        this.nx(); this.expect('(');
+        const save = this.pos;
+        if (this.at('id') && (this.pk().v === 'let' || this.pk().v === 'const' || this.pk().v === 'var')) this.nx();
+        if (this.at('id') && this.toks[this.pos + 1] && this.toks[this.pos + 1].t === 'id' && (this.toks[this.pos + 1].v === 'of' || this.toks[this.pos + 1].v === 'in')) {
+          const name = this.nx().v; const isOf = this.nx().v === 'of'; const iter = this.expr(); this.expect(')');
+          return { type: 'ForOf', name, isOf, iter, body: this.stmt() };
+        }
+        this.pos = save;
+        let init = null;
+        if (!this.at(';')) {
+          if (this.at('id') && (this.pk().v === 'let' || this.pk().v === 'const' || this.pk().v === 'var')) { const kw = this.nx().v; const name = this.nx().v; let vi = null; if (this.eat('=')) vi = this.expr(); init = { type: 'Var', name, kind: kw, init: vi }; }
+          else init = { type: 'ExprStmt', expr: this.expr() };
+        }
+        this.expect(';');
+        const test = this.at(';') ? null : this.expr(); this.expect(';');
+        const step = this.at(')') ? null : this.expr(); this.expect(')');
+        return { type: 'For', init, test, step, body: this.stmt() };
+      }
+      if (w === 'return') { this.nx(); let arg = null; if (!this.at(';') && !this.at('}') && !this.at('eof')) arg = this.expr(); this.semi(); return { type: 'Return', arg }; }
+      if (w === 'break') { this.nx(); this.semi(); return { type: 'Break' }; }
+      if (w === 'continue') { this.nx(); this.semi(); return { type: 'Continue' }; }
+      if (w === 'try') {
+        this.nx(); const body = this.block(); let catchParam = null, catchBody = null, finallyBody = null;
+        if (this.at('id') && this.pk().v === 'catch') { this.nx(); if (this.eat('(')) { const pt = this.nx(); if (pt.t !== 'id') throw new ALBError('SyntaxError', '类JS: expected catch parameter'); catchParam = pt.v; this.expect(')'); } catchBody = this.block(); }
+        if (this.at('id') && this.pk().v === 'finally') { this.nx(); finallyBody = this.block(); }
+        return { type: 'Try', body, catchParam, catchBody, finallyBody };
+      }
+    }
+    const e = this.expr(); this.semi(); return { type: 'ExprStmt', expr: e };
+  }
+  expr() { if (++this.depth > 200) { this.depth--; throw new ALBError('SyntaxError', '类JS: expression nesting too deep (max 200)'); } try { return this.assign(); } finally { this.depth--; } }
+  assign() {
+    if (this.at('id') && this.toks[this.pos + 1] && this.toks[this.pos + 1].t === '=>') { const name = this.nx().v; this.nx(); return this.arrowBody([name]); }
+    if (this.at('(')) { const save = this.pos; const ps = this.tryArrowParams(); if (ps !== null) return this.arrowBody(ps); this.pos = save; }
+    const left = this.ternary();
+    const t = this.pk().t;
+    if (t === '=' || t === '+=' || t === '-=' || t === '*=' || t === '/=' || t === '%=' || t === '**=') { this.nx(); return { type: 'Assign', op: t, target: left, value: this.assign() }; }
+    return left;
+  }
+  tryArrowParams() { // 已处于 '('：扫描配对括号后是否跟 '=>'，是则解析参数表，否则返回 null 由调用方回退
+    let depth = 0, j = this.pos;
+    for (; j < this.toks.length; j++) { const t = this.toks[j].t; if (t === '(') depth++; else if (t === ')') { depth--; if (!depth) break; } else if (t === 'eof') return null; }
+    if (!this.toks[j + 1] || this.toks[j + 1].t !== '=>') return null;
+    const inner = this.toks.slice(this.pos + 1, j); const ps = [];
+    for (let k = 0; k < inner.length; k++) { if (inner[k].t !== 'id') return null; ps.push(inner[k].v); if (k + 1 < inner.length) { if (inner[k + 1].t !== ',') return null; k++; } }
+    this.pos = j + 2; return ps;
+  }
+  arrowBody(params) { if (this.at('{')) return { type: 'Arrow', params, body: this.block(), isExpr: false }; return { type: 'Arrow', params, body: this.assign(), isExpr: true }; }
+  ternary() { const c = this.binary(0); if (this.eat('?')) { const a = this.assign(); this.expect(':'); const b = this.assign(); return { type: 'Cond', test: c, cons: a, alt: b }; }
+    return c; }
+  binary(min) {
+    let left = this.unary();
+    for (;;) { const t = this.pk().t; const p = JS_PREC[t]; if (p === undefined || p < min) break; this.nx(); const right = t === '**' ? this.binary(p) : this.binary(p + 1); left = { type: 'Binary', op: t, left, right }; }
+    return left;
+  }
+  unary() {
+    const t = this.pk().t;
+    if (t === '!' || t === '-' || t === '+') { this.nx(); return { type: 'Unary', op: t, arg: this.unary() }; }
+    if (t === '++' || t === '--') { this.nx(); return { type: 'Update', op: t, arg: this.unary(), prefix: true }; }
+    return this.postfix();
+  }
+  postfix() {
+    let e = this.primary();
+    for (;;) {
+      if (this.eat('.')) { const id = this.nx(); if (id.t !== 'id') throw new ALBError('SyntaxError', '类JS: expected property name'); e = { type: 'Member', obj: e, prop: id.v, computed: false }; }
+      else if (this.eat('[')) { const idx = this.expr(); this.expect(']'); e = { type: 'Member', obj: e, prop: idx, computed: true }; }
+      else if (this.eat('(')) { const args = []; while (!this.at(')') && !this.at('eof')) { args.push(this.assign()); if (!this.eat(',')) break; } this.expect(')'); e = { type: 'Call', callee: e, args }; }
+      else if (this.at('++') || this.at('--')) { e = { type: 'Update', op: this.nx().t, arg: e, prefix: false }; }
+      else break;
+    }
+    return e;
+  }
+  primary() {
+    const tk = this.nx();
+    if (tk.t === 'num') return { type: 'Num', v: tk.v };
+    if (tk.t === 'str') return { type: 'Str', v: tk.v };
+    if (tk.t === 'id') {
+      if (tk.v === 'true') return { type: 'Num', v: 1 };
+      if (tk.v === 'false') return { type: 'Num', v: 0 };
+      if (tk.v === 'null' || tk.v === 'undefined' || tk.v === 'nil') return { type: 'Nil' };
+      if (tk.v === 'function') { let name = ''; if (this.at('id')) name = this.nx().v; const ps = this.params(); const body = this.block(); return { type: 'FuncExpr', name, params: ps, body }; }
+      return { type: 'Id', name: tk.v };
+    }
+    if (tk.t === '(') { const e = this.expr(); this.expect(')'); return e; }
+    if (tk.t === '[') { const items = []; while (!this.at(']') && !this.at('eof')) { items.push(this.assign()); if (!this.eat(',')) break; } this.expect(']'); return { type: 'Array', items }; }
+    if (tk.t === '{') { const entries = []; while (!this.at('}') && !this.at('eof')) { const kt = this.nx(); if (kt.t !== 'id' && kt.t !== 'str' && kt.t !== 'num') throw new ALBError('SyntaxError', '类JS: expected object key (line ' + kt.ln + ')'); this.expect(':'); entries.push([String(kt.v), this.assign()]); if (!this.eat(',')) break; } this.expect('}'); return { type: 'Object', entries }; }
+    throw new ALBError('SyntaxError', '类JS: unexpected token "' + (tk.v !== undefined ? tk.v : tk.t) + '" (line ' + tk.ln + ')');
+  }
+}
+class JSReturn { constructor(value) { this.value = value; } }
+class JSContinue {}
+const JS_CONTINUE = new JSContinue();
+function jsToNum(v) { if (!v || v.k === 'nil') return 0; if (v.k === 'num') return v.n; const n = Number(valStr(v)); return Number.isNaN(n) ? 0 : n; }
+function jsEq(a, b) { const an = !a || a.k === 'nil', bn = !b || b.k === 'nil'; if (an || bn) return an && bn; if (a.k === 'num' && b.k === 'num') return a.n === b.n; return valStr(a) === valStr(b); }
+function jsMemberGet(obj, key) {
+  if (!obj || obj.k === 'nil') throw new ALBError('TypeError', '类JS: cannot read property "' + key + '" of nil');
+  if (obj.k === 'map') return obj.map.has(key) ? obj.map.get(key) : NIL;
+  if (key === 'length') { if (obj.k === 'list') return vNum(obj.list.length); if (obj.k === 'vector') return vNum(obj.vec.length); if (obj.k === 'str') return vNum(obj.s.length); }
+  const i = Number(key);
+  if (obj.k === 'list') return Number.isInteger(i) && i >= 0 && i < obj.list.length ? obj.list[i] : NIL;
+  if (obj.k === 'vector') return Number.isInteger(i) && i >= 0 && i < obj.vec.length ? obj.vec[i] : NIL;
+  if (obj.k === 'str') return Number.isInteger(i) && i >= 0 && i < obj.s.length ? vStr(obj.s[i]) : NIL;
+  return NIL;
+}
+function jsMemberSet(obj, key, val) {
+  if (obj && obj.k === 'map') { obj.map.set(key, val); return val; }
+  if (obj && obj.k === 'list') { const i = Number(key); if (Number.isInteger(i) && i >= 0) { if (i >= 1000000) throw new ALBError('RangeError', '类JS: array index too large (max 999999)'); while (obj.list.length <= i) obj.list.push(NIL); obj.list[i] = val; } return val; }
+  throw new ALBError('TypeError', '类JS: cannot assign property "' + key + '"');
+}
+function jsBinaryOp(op, a, b) {
+  switch (op) {
+    case '+': { if ((a && a.k === 'str' && !a.sym) || (b && b.k === 'str' && !b.sym)) { const s = valStr(a) + valStr(b); if (s.length > 1000000) throw new ALBError('RangeError', '类JS: string too long (max 1000000)'); return vStr(s); } return vNum(jsToNum(a) + jsToNum(b)); }
+    case '-': return vNum(jsToNum(a) - jsToNum(b));
+    case '*': return vNum(jsToNum(a) * jsToNum(b));
+    case '/': return vNum(jsToNum(a) / jsToNum(b));
+    case '%': return vNum(jsToNum(a) % jsToNum(b));
+    case '**': return vNum(Math.pow(jsToNum(a), jsToNum(b)));
+    case '==': case '===': return vNum(jsEq(a, b) ? 1 : 0);
+    case '!=': case '!==': return vNum(jsEq(a, b) ? 0 : 1);
+    case '<': case '<=': case '>': case '>=': {
+      if (a && b && a.k === 'str' && b.k === 'str') { const x = valStr(a), y = valStr(b); return vNum((op === '<' ? x < y : op === '<=' ? x <= y : op === '>' ? x > y : x >= y) ? 1 : 0); }
+      const x = jsToNum(a), y = jsToNum(b); return vNum((op === '<' ? x < y : op === '<=' ? x <= y : op === '>' ? x > y : x >= y) ? 1 : 0);
+    }
+  }
+  throw new ALBError('SyntaxError', '类JS: unknown operator ' + op);
+}
+function jsMakeFunc(n, env) {
+  const params = n.params;
+  const native = (args) => {
+    const local = new Env(env);
+    for (let i = 0; i < params.length; i++) local.setLocal(params[i], i < args.length ? args[i] : NIL);
+    if (n.isExpr) return jsEval(n.body, local);
+    try { jsExec(n.body.body, local); } catch (e) { if (e instanceof JSReturn) return e.value; throw e; }
+    return NIL;
+  };
+  return vFn(makeFunc({ name: n.name || '', native, isNative: true }));
+}
+// 递归深度护栏：JS 函数是 native 闭包无 TCO，深递归会爆原生栈，改为可捕获的 ALBError
+let _jsDepth = 0;
+function jsEval(n, env) {
+  if (++_jsDepth > 512) { _jsDepth--; throw new ALBError('RecursionLimitError', '类JS: recursion depth exceeded 512'); }
+  try { return jsEvalInner(n, env); } finally { _jsDepth--; }
+}
+function jsEvalInner(n, env) {
+  switch (n.type) {
+    case 'Num': return vNum(n.v);
+    case 'Str': return vStr(n.v);
+    case 'Nil': return NIL;
+    case 'Id': return env.get(n.name); // 无 JS 标准库：未绑定标识符直接 NameError
+    case 'Array': return vList(n.items.map(x => jsEval(x, env)));
+    case 'Object': { const m = new Map(); for (const [k, x] of n.entries) m.set(k, jsEval(x, env)); return vMap(m); }
+    case 'Member': { const obj = jsEval(n.obj, env); const key = n.computed ? valStr(jsEval(n.prop, env)) : n.prop; return jsMemberGet(obj, key); }
+    case 'Call': {
+      let fnVal;
+      if (n.callee.type === 'Member') { const obj = jsEval(n.callee.obj, env); const key = n.callee.computed ? valStr(jsEval(n.callee.prop, env)) : n.callee.prop; fnVal = jsMemberGet(obj, key); }
+      else fnVal = jsEval(n.callee, env);
+      if (!fnVal || fnVal.k !== 'fn') throw new ALBError('TypeError', '类JS: not callable: ' + (n.callee.type === 'Id' ? n.callee.name : valStr(fnVal)));
+      return funcCall(fnVal, n.args.map(x => jsEval(x, env)), env);
+    }
+    case 'Unary': { const v = jsEval(n.arg, env); if (n.op === '!') return vNum(truthy(v) ? 0 : 1); if (n.op === '-') return vNum(-jsToNum(v)); return vNum(jsToNum(v)); }
+    case 'Update': {
+      const t = n.arg; let get, set;
+      if (t.type === 'Id') { get = () => env.get(t.name); set = (v) => env.set(t.name, v); }
+      else if (t.type === 'Member') { const obj = jsEval(t.obj, env); const key = t.computed ? valStr(jsEval(t.prop, env)) : t.prop; get = () => jsMemberGet(obj, key); set = (v) => jsMemberSet(obj, key, v); }
+      else throw new ALBError('SyntaxError', '类JS: invalid ++/-- target');
+      const old = jsToNum(get()); const nv = vNum(n.op === '++' ? old + 1 : old - 1); set(nv); return n.prefix ? nv : vNum(old);
+    }
+    case 'Binary': {
+      if (n.op === '&&') { const a = jsEval(n.left, env); return truthy(a) ? jsEval(n.right, env) : a; }
+      if (n.op === '||') { const a = jsEval(n.left, env); return truthy(a) ? a : jsEval(n.right, env); }
+      return jsBinaryOp(n.op, jsEval(n.left, env), jsEval(n.right, env));
+    }
+    case 'Cond': return truthy(jsEval(n.test, env)) ? jsEval(n.cons, env) : jsEval(n.alt, env);
+    case 'Assign': {
+      const t = n.target; let get, set;
+      if (t.type === 'Id') { get = () => env.has(t.name) ? env.get(t.name) : NIL; set = (v) => env.set(t.name, v); }
+      else if (t.type === 'Member') { const obj = jsEval(t.obj, env); const key = t.computed ? valStr(jsEval(t.prop, env)) : t.prop; get = () => jsMemberGet(obj, key); set = (v) => jsMemberSet(obj, key, v); }
+      else throw new ALBError('SyntaxError', '类JS: invalid assignment target');
+      let val = jsEval(n.value, env);
+      if (n.op !== '=') val = jsBinaryOp(n.op.slice(0, -1), get(), val);
+      set(val); return val;
+    }
+    case 'Arrow': case 'FuncExpr': return jsMakeFunc(n, env);
+  }
+  throw new ALBError('SyntaxError', '类JS: unknown expression ' + n.type);
+}
+function jsExec(stmts, env) { let r = NIL; for (const s of stmts) r = jsStmt(s, env); return r; }
+function jsStmt(s, env) {
+  switch (s.type) {
+    case 'ExprStmt': return jsEval(s.expr, env);
+    case 'Var': { const v = s.init ? jsEval(s.init, env) : NIL; env.setLocal(s.name, v); if (s.kind === 'const') env.consts.add(s.name); return v; }
+    case 'FuncDecl': { const f = jsMakeFunc(s, env); env.setLocal(s.name, f); return f; }
+    case 'Block': { const local = new Env(env); return jsExec(s.body, local); }
+    case 'If': return truthy(jsEval(s.test, env)) ? jsStmt(s.cons, env) : (s.alt ? jsStmt(s.alt, env) : NIL);
+    case 'While': {
+      let r = NIL;
+      try { while (truthy(jsEval(s.test, env))) { _loopCounter++; if (_loopCounter > _loopLimit) throw new ALBError('LoopLimitError', 'Loop exceeded ' + _loopLimit + ' iterations'); try { r = jsStmt(s.body, env); } catch (e) { if (e instanceof BreakSignal) break; if (e === JS_CONTINUE) continue; throw e; } } } catch (e) { if (!(e instanceof BreakSignal)) throw e; }
+      return r;
+    }
+    case 'DoWhile': {
+      let r = NIL;
+      try { do { _loopCounter++; if (_loopCounter > _loopLimit) throw new ALBError('LoopLimitError', 'Loop exceeded ' + _loopLimit + ' iterations'); try { r = jsStmt(s.body, env); } catch (e) { if (e instanceof BreakSignal) break; if (e === JS_CONTINUE) continue; throw e; } } while (truthy(jsEval(s.test, env))); } catch (e) { if (!(e instanceof BreakSignal)) throw e; }
+      return r;
+    }
+    case 'For': {
+      const local = new Env(env); if (s.init) jsStmt(s.init, local);
+      let r = NIL;
+      try { while (!s.test || truthy(jsEval(s.test, local))) { _loopCounter++; if (_loopCounter > _loopLimit) throw new ALBError('LoopLimitError', 'Loop exceeded ' + _loopLimit + ' iterations'); try { r = jsStmt(s.body, local); if (s.step) jsEval(s.step, local); } catch (e) { if (e instanceof BreakSignal) break; if (e === JS_CONTINUE) { if (s.step) jsEval(s.step, local); continue; } throw e; } } } catch (e) { if (!(e instanceof BreakSignal)) throw e; }
+      return r;
+    }
+    case 'ForOf': {
+      const iter = jsEval(s.iter, env); const local = new Env(env); let r = NIL;
+      let items;
+      if (s.isOf) items = iter && iter.k === 'list' ? iter.list : iter && iter.k === 'vector' ? iter.vec : iter && iter.k === 'str' ? iter.s.split('').map(vStr) : iter && iter.k === 'map' ? Array.from(iter.map.values()) : [];
+      else items = iter && iter.k === 'map' ? Array.from(iter.map.keys()).map(vStr) : iter && iter.k === 'list' ? iter.list.map((_, i) => vNum(i)) : [];
+      try { for (const v of items) { _loopCounter++; if (_loopCounter > _loopLimit) throw new ALBError('LoopLimitError', 'Loop exceeded ' + _loopLimit + ' iterations'); local.setLocal(s.name, v); try { r = jsStmt(s.body, local); } catch (e) { if (e instanceof BreakSignal) break; if (e === JS_CONTINUE) continue; throw e; } } } catch (e) { if (!(e instanceof BreakSignal)) throw e; }
+      return r;
+    }
+    case 'Return': throw new JSReturn(s.arg ? jsEval(s.arg, env) : NIL);
+    case 'Break': throw BREAK;
+    case 'Continue': throw JS_CONTINUE;
+    case 'Try': {
+      let r = NIL;
+      try { r = jsExec(s.body.body, new Env(env)); }
+      catch (e) {
+        if (e instanceof JSReturn || e instanceof BreakSignal || e === JS_CONTINUE) throw e;
+        if (s.catchBody) { const local = new Env(env); const errVal = e instanceof ALBError ? e.toVal() : vMap(new Map([['type', vStr('RuntimeError')], ['message', vStr(e.message)]])); if (s.catchParam) local.setLocal(s.catchParam, errVal); r = jsExec(s.catchBody.body, local); }
+        else throw e;
+      }
+      finally { if (s.finallyBody) jsExec(s.finallyBody.body, new Env(env)); }
+      return r;
+    }
+  }
+  throw new ALBError('SyntaxError', '类JS: unknown statement ' + s.type);
+}
+// 类JS 入口：解析并执行整段源码，返回最后一个语句的值（顶层 return 也接受）
+// 安全预算每次运行重置：循环计数整段累计（嵌套循环共享预算，防 limit² 迭代）
+function jsRunSrc(src, env) {
+  const prog = new JSParser(jsLex(src)).parseProgram();
+  _loopCounter = 0; _jsDepth = 0;
+  try { return jsExec(prog.body, env); } catch (e) { if (e instanceof JSReturn) return e.value; throw e; }
+}
 class ALBInterpreter {
-  constructor() { this.env = new Env(); this.output = []; this.modules = new Map(); registerBuiltins(this.env); this._installPrintCapture(); }
+  constructor() { this.env = new Env(); this.output = []; this.dialect = 'Normal'; this._dialectNames = []; registerBuiltins(this.env); this._installPrintCapture(); }
+  // 切换方言：清理旧方言绑定 → 设 env.dialect（子环境自动继承）→ 安装新绑定
+  setDialect(id) {
+    for (const n of this._dialectNames) this.deleteVar(n);
+    this._dialectNames = [];
+    if (this.dialect !== 'Normal') { registerBuiltins(this.env); this._installPrintCapture(); } // 恢复被方言覆盖的内核内置（如 error）
+    this.dialect = id; this.env.dialect = id;
+    if (id && id !== 'Normal') this._dialectNames = installDialectBindings(this.env, id);
+    return this;
+  }
   _installPrintCapture() { const self = this; this.env.setLocal('print', vFn(makeFunc({ name: 'print', isNative: true, native: (a) => { self.output.push(a.map(valStr).join(' ')); return NIL; } }))); this.env.setLocal('prints', vFn(makeFunc({ name: 'prints', isNative: true, native: (a) => { const s = a.map(valStr).join(' '); if (self.output.length) self.output[self.output.length - 1] += s; else self.output.push(s); return NIL; } }))); }
   setVar(name, value) { this.env.setLocal(name, this._toAlb(value)); return this; }
   setConst(name, value) { const val = this._toAlb(value); if (this.env.has(name)) this.env.unsetConst(name); this.env.setLocal(name, val); this.env.consts.add(name); return this; }
@@ -1106,9 +1584,18 @@ class ALBInterpreter {
   getVar(name) { try { return albToJs(this.env.get(name)); } catch { return undefined; } }
   has(name) { return this.env.has(name); }
   deleteVar(name) { this.env.vars.delete(name); this.env.consts.delete(name); return this; }
+  // ===== 模块管理（模块表 _modules 全解释器/线程共享） =====
+  createModule(name) { name = String(name); if (name && !_modules.has(name)) _modules.set(name, { env: new Env() }); return this; }
+  deleteModule(name) { _modules.delete(String(name)); return this; }
+  hasModule(name) { return _modules.has(String(name)); }
+  getModule(name) { const m = _modules.get(String(name)); if (!m) throw new ALBError('ModuleError', 'Module not found: ' + name); return m; }
+  moduleSetFunc(modName, funcName, fnVal) { this.getModule(modName).env.setLocal(funcName, fnVal); return this; }
+  moduleGetFunc(modName, funcName) { const v = this.getModule(modName).env.vars.get(funcName); if (!v || v.k !== 'fn') throw new ALBError('ModuleError', 'Function not found in module ' + modName + ': ' + funcName); return v; }
+  moduleSet(modName, name, value, isConst) { const m = this.getModule(modName); m.env.setLocal(name, this._toAlb(value)); if (isConst) m.env.consts.add(name); else m.env.consts.delete(name); return this; }
   parse(src) { return new Parser(src).parseAll(); }
-  eval(src) { this.output = []; const exprs = new Parser(src).parseAll(); let result = NIL; for (const expr of exprs) result = evalExpr(expr, this.env); return albToJs(result); }
-  run(src) { this.output = []; const exprs = new Parser(src).parseAll(); let result = NIL; for (const expr of exprs) result = evalExpr(expr, this.env); return { result: albToJs(result), output: this.output.slice() }; }
+  parseJS(src) { return new JSParser(jsLex(src)).parseProgram(); } // 类JS 语法检查用
+  eval(src) { this.output = []; if (this.dialect === 'JSLike') return albToJs(jsRunSrc(src, this.env)); const exprs = new Parser(src).parseAll(); let result = NIL; for (const expr of exprs) result = evalExpr(expr, this.env); return albToJs(result); }
+  run(src) { this.output = []; if (this.dialect === 'JSLike') return { result: albToJs(jsRunSrc(src, this.env)), output: this.output.slice() }; const exprs = new Parser(src).parseAll(); let result = NIL; for (const expr of exprs) result = evalExpr(expr, this.env); return { result: albToJs(result), output: this.output.slice() }; }
   runExprs(exprs) { this.output = []; let result = NIL; for (const expr of exprs) result = evalExpr(expr, this.env); return { result: albToJs(result), output: this.output.slice() }; }
   list(...args) { return vList(args.map(a => this._toAlb(a))); }
   map(obj) { if (obj instanceof Map) return vMap(obj); const m = new Map(); for (const [k, v] of Object.entries(obj || {})) m.set(String(k), this._toAlb(v)); return vMap(m); }
@@ -1168,11 +1655,21 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'label.interpreter': '解释器',
     'block.setInterpreter': '设置解释器为 [TYPE]',
     'block.getInterpreterId': '获取当前解释器ID',
+    'label.modules': '模块',
+    'block.createModule': '创建模块 [NAME]',
+    'block.copyFuncToModule': '拷贝函数 [FUNC] 到模块 [MODULE]',
+    'block.copyModuleFunc': '拷贝模块 [SRC] 的函数 [FUNC] 到模块 [DST]',
+    'block.moduleVar': '模块 [MODULE] 创建 [KIND] [NAME] 值为 [VALUE]',
+    'block.deleteModule': '删除模块 [NAME]',
+    'menu.moduleVar.var': '变量',
+    'menu.moduleVar.const': '常量',
+    'label.moduleArg': '到模块',
     'label.tools': '工具',
     'block.makeList': '创建列表',
     'block.makeMap': '创建字典',
     'menu.checkMode.syntax': '语法',
     'menu.checkMode.runtime': '实际运行',
+    'menu.interpreter.jslike': '类JS',
     'menu.errorMode.report': '报错并推出',
     'menu.errorMode.silent': '不报错',
     'menu.async.sync': '等待完成',
@@ -1217,11 +1714,21 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'label.interpreter': 'Interpreter',
     'block.setInterpreter': 'set interpreter to [TYPE]',
     'block.getInterpreterId': 'current interpreter ID',
+    'label.modules': 'Modules',
+    'block.createModule': 'create module [NAME]',
+    'block.copyFuncToModule': 'copy function [FUNC] to module [MODULE]',
+    'block.copyModuleFunc': 'copy function [FUNC] from module [SRC] to module [DST]',
+    'block.moduleVar': 'module [MODULE] create [KIND] [NAME] with value [VALUE]',
+    'block.deleteModule': 'delete module [NAME]',
+    'menu.moduleVar.var': 'variable',
+    'menu.moduleVar.const': 'constant',
+    'label.moduleArg': 'to module',
     'label.tools': 'Tools',
     'block.makeList': 'create list',
     'block.makeMap': 'create map',
     'menu.checkMode.syntax': 'syntax',
     'menu.checkMode.runtime': 'runtime',
+    'menu.interpreter.jslike': 'JS-like',
     'menu.errorMode.report': 'report and exit',
     'menu.errorMode.silent': 'silent',
     'menu.async.sync': 'wait',
@@ -1238,10 +1745,11 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
   // ========== 状态 ==========
   let _errorMode = 'report'; // 'report' 或 'silent'
   let _definedFunctions = {};
+  const _moduleFuncs = new Set(); // 注册到模块的函数名：帽子预注册跳过这些，避免泄漏到全局命名空间
   let _debugMode = 0; // 调试日志开关（排查完可改 false）
 
-  // 支持的方言菜单项（现成内核只有 ALB，各方言暂共用同一内核，ID 记录选择）
-  const INTERPRETER_TYPES = ['Normal', 'Scheme', 'Racket', 'CommonLisp', 'Clojure'];
+  // 支持的方言菜单项（Scheme/Racket/CommonLisp 走兼容层；JSLike 为 JS 子集语法前端，菜单显示「类JS」）
+  const INTERPRETER_TYPES = ['Normal', 'Scheme', 'Racket', 'CommonLisp', 'JSLike'];
 
   // ========== 创建 ALB 解释器 ==========
   function createInterpreter() {
@@ -1462,6 +1970,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
           try { alb.env.setLocal(k, v); } catch(e) {}
         }
         alb._installPrintCapture();
+        alb.setDialect(this._alb.dialect || 'Normal'); // 继承主解释器方言（兼容层绑定+语法改写）
         this._threads[threadId] = alb;
       }
       return this._threads[threadId];
@@ -1577,7 +2086,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
 
     // 确保函数已注册（帽子未触发时也可调用）
     _ensureFuncRegistered(funcName) {
-      if (!funcName || this._alb.has(funcName)) return;
+      if (!funcName || this._alb.has(funcName) || _moduleFuncs.has(funcName)) return;
       debugLog('预注册函数 ' + funcName + '（扫描帽子/帽子触发）');
       this._setFuncEverywhere(funcName, (...callArgs) => this._callFunc(funcName, callArgs));
     }
@@ -1691,6 +2200,13 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
               FUNC: { type: ArgumentType.STRING, defaultValue: 'myFunc' },
               PARAMS: { type: ArgumentType.STRING, defaultValue: '["x","y"]' },
               RETURN: { type: ArgumentType.STRING, menu: 'returnMenu', defaultValue: 'return' },
+            },
+            // 可扩展「模块」参数（最多1个）：有模块名时函数注册到模块，需 use/import/require 导入后调用
+            dynamicArgsInfo: {
+              dynamicArgTypes: ['s'],
+              maxArgs: 1,
+              paramsIncrement: 1,
+              defaultValues: 'myModule',
             }
           },
           // 注册函数（直接注册ALB代码作为函数体）
@@ -1702,6 +2218,12 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
               FUNC: { type: ArgumentType.STRING, defaultValue: 'myFunc' },
               PARAMS: { type: ArgumentType.STRING, defaultValue: '["x","y"]' },
               CODE: { type: ArgumentType.STRING, defaultValue: '(+ x y)' },
+            },
+            dynamicArgsInfo: {
+              dynamicArgTypes: ['s'],
+              maxArgs: 1,
+              paramsIncrement: 1,
+              defaultValues: 'myModule',
             }
           },
           // 设置函数参数不计算（类似宏）：调用时实参以代码文本传入
@@ -1931,6 +2453,58 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
           '---',
           {
             blockType: BlockType.LABEL,
+            text: translate('label.modules'),
+          },
+          // 模块：创建/拷贝函数/变量常量/删除（模块表全线程共享，导入语法见各方言 use/import/use-package/require）
+          {
+            opcode: 'createModule',
+            blockType: BlockType.COMMAND,
+            text: translate('block.createModule'),
+            arguments: {
+              NAME: { type: ArgumentType.STRING, defaultValue: 'myModule' },
+            }
+          },
+          {
+            opcode: 'copyFuncToModule',
+            blockType: BlockType.COMMAND,
+            text: translate('block.copyFuncToModule'),
+            arguments: {
+              FUNC: { type: ArgumentType.STRING, defaultValue: 'myFunc' },
+              MODULE: { type: ArgumentType.STRING, defaultValue: 'myModule' },
+            }
+          },
+          {
+            opcode: 'copyModuleFunc',
+            blockType: BlockType.COMMAND,
+            text: translate('block.copyModuleFunc'),
+            arguments: {
+              SRC: { type: ArgumentType.STRING, defaultValue: 'myModule' },
+              FUNC: { type: ArgumentType.STRING, defaultValue: 'myFunc' },
+              DST: { type: ArgumentType.STRING, defaultValue: 'otherModule' },
+            }
+          },
+          {
+            opcode: 'moduleVar',
+            blockType: BlockType.COMMAND,
+            text: translate('block.moduleVar'),
+            arguments: {
+              MODULE: { type: ArgumentType.STRING, defaultValue: 'myModule' },
+              KIND: { type: ArgumentType.STRING, menu: 'moduleVarMenu', defaultValue: 'var' },
+              NAME: { type: ArgumentType.STRING, defaultValue: 'x' },
+              VALUE: { type: ArgumentType.STRING, defaultValue: '0' },
+            }
+          },
+          {
+            opcode: 'deleteModule',
+            blockType: BlockType.COMMAND,
+            text: translate('block.deleteModule'),
+            arguments: {
+              NAME: { type: ArgumentType.STRING, defaultValue: 'myModule' },
+            }
+          },
+          '---',
+          {
+            blockType: BlockType.LABEL,
             text: translate('label.tools'),
           },
           // 工具：可扩展参数积木（用法与更好的弹窗一致：dynamicArgsInfo 声明 + getDynamicArgs 收集）
@@ -1964,7 +2538,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
         menus: {
           interpreterTypes: {
             acceptReporters: false, // 菜单不允许放入积木
-            items: INTERPRETER_TYPES.slice(),
+            items: INTERPRETER_TYPES.map(t => t === 'JSLike' ? { text: translate('menu.interpreter.jslike'), value: 'JSLike' } : t),
           },
           checkModeMenu: {
             acceptReporters: false,
@@ -1999,6 +2573,13 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
             items: [
               { text: translate('menu.lazy.yes'), value: 'yes' },
               { text: translate('menu.lazy.no'), value: 'no' },
+            ]
+          },
+          moduleVarMenu: {
+            acceptReporters: false,
+            items: [
+              { text: translate('menu.moduleVar.var'), value: 'var' },
+              { text: translate('menu.moduleVar.const'), value: 'const' },
             ]
           },
         }
@@ -2053,6 +2634,11 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       _definedFunctions[funcName].paramNames = paramNames;
       _definedFunctions[funcName].hasReturn = hasReturn;
       if (!hasReturn) delete _definedFunctions[funcName].returnValue;
+      // 可扩展「模块」参数（最多1）：有模块名→注册到模块，不占全局命名空间
+      const dyn = getDynamicArgs(args);
+      const moduleName = dyn.length ? Cast.toString(dyn[0]).trim() : '';
+      if (moduleName) { this._registerToModule(moduleName, funcName); return; }
+      _moduleFuncs.delete(funcName);
       // 仅注册函数到ALB（主+所有线程），不触发帽子（函数体在被调用时才跑）
       this._setFuncEverywhere(funcName, (...callArgs) => this._callFunc(funcName, callArgs));
       debugLog('已注册 ' + funcName + '（不预跑帽子）到主解释器+' + Object.keys(this._threads).length + '个线程');
@@ -2074,8 +2660,82 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       _definedFunctions[funcName].paramNames = paramNames;
       _definedFunctions[funcName].code = code; // 有code→_callFunc同步执行ALB代码
       _definedFunctions[funcName].hasReturn = true;
+      const dyn = getDynamicArgs(args);
+      const moduleName = dyn.length ? Cast.toString(dyn[0]).trim() : '';
+      if (moduleName) { this._registerToModule(moduleName, funcName); return; }
+      _moduleFuncs.delete(funcName);
       this._setFuncEverywhere(funcName, (...callArgs) => this._callFunc(funcName, callArgs));
       debugLog('已注册ALB函数 ' + funcName + '（调用时同步执行代码）');
+    }
+
+    // ========== 注册函数到模块：构建 vFn 存模块环境，移除全局绑定（需先 use/import/require 导入才能调用） ==========
+    _registerToModule(moduleName, funcName) {
+      this._alb.createModule(moduleName);
+      const fnVal = ALBInternal.vFn(ALBInternal.makeFunc({
+        name: funcName, isNative: true,
+        native: (a) => this._alb._toAlb(this._callFunc(funcName, a.map(ALBInternal.albToJs))),
+      }));
+      if (_definedFunctions[funcName] && _definedFunctions[funcName].lazyArgs) fnVal.fn.lazyArgs = true;
+      this._alb.moduleSetFunc(moduleName, funcName, fnVal);
+      _moduleFuncs.add(funcName); // 帽子预注册跳过模块内函数
+      this._alb.deleteVar(funcName);
+      for (const tid in this._threads) { try { this._threads[tid].deleteVar(funcName); } catch (e) {} }
+      debugLog('已注册 ' + funcName + ' 到模块 ' + moduleName + '（全局绑定已移除）');
+    }
+
+    // ========== 模块：创建/拷贝函数/变量常量/删除（模块表全线程共享） ==========
+    createModule(args) {
+      const name = Cast.toString(args.NAME).trim();
+      if (!name) { if (_errorMode === 'report') logToConsole('模块名不能为空', 'warn'); return; }
+      this._alb.createModule(name);
+      debugLog('创建模块 ' + name);
+    }
+
+    copyFuncToModule(args) {
+      const funcName = Cast.toString(args.FUNC);
+      const moduleName = Cast.toString(args.MODULE).trim();
+      try {
+        if (!moduleName) throw new Error('模块名不能为空');
+        const v = this._alb.env.get(funcName);
+        if (!v || v.k !== 'fn') throw new Error('函数未注册: ' + funcName);
+        this._alb.createModule(moduleName);
+        this._alb.moduleSetFunc(moduleName, funcName, v);
+        debugLog('拷贝函数 ' + funcName + ' 到模块 ' + moduleName);
+      } catch (e) { if (_errorMode === 'report') logToConsole('拷贝函数到模块出错: ' + e.message, 'warn'); }
+    }
+
+    copyModuleFunc(args) {
+      const src = Cast.toString(args.SRC).trim();
+      const funcName = Cast.toString(args.FUNC);
+      const dst = Cast.toString(args.DST).trim();
+      try {
+        if (!dst) throw new Error('目标模块名不能为空');
+        const v = this._alb.moduleGetFunc(src, funcName);
+        this._alb.createModule(dst);
+        this._alb.moduleSetFunc(dst, funcName, v);
+        debugLog('拷贝模块 ' + src + ' 的函数 ' + funcName + ' 到模块 ' + dst);
+      } catch (e) { if (_errorMode === 'report') logToConsole('模块间拷贝函数出错: ' + e.message, 'warn'); }
+    }
+
+    moduleVar(args) {
+      const moduleName = Cast.toString(args.MODULE).trim();
+      const name = Cast.toString(args.NAME);
+      const isConst = Cast.toString(args.KIND) === 'const';
+      try {
+        if (!moduleName) throw new Error('模块名不能为空');
+        if (!name) throw new Error('变量名不能为空');
+        this._alb.createModule(moduleName);
+        let parsed;
+        try { parsed = _safeParse(args.VALUE); } catch (e) { parsed = Cast.toString(args.VALUE); } // 非法JSON→按字符串
+        this._alb.moduleSet(moduleName, name, parsed, isConst);
+        debugLog('模块 ' + moduleName + ' 创建' + (isConst ? '常量' : '变量') + ' ' + name);
+      } catch (e) { if (_errorMode === 'report') logToConsole('模块变量积木出错: ' + e.message, 'warn'); }
+    }
+
+    deleteModule(args) {
+      const name = Cast.toString(args.NAME).trim();
+      this._alb.deleteModule(name);
+      debugLog('删除模块 ' + name + '（已导入的绑定不受影响）');
     }
 
     // ========== 设置函数参数不计算（类似宏）：调用时实参不求值，以代码文本传入函数体 ==========
@@ -2189,7 +2849,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       return new AlbWrapper(ALBInternal.NIL);
     }
 
-    // ========== 解释器：方言选择（同步到主解释器实例与 Lisp 环境，各方言暂共用现成 ALB 内核） ==========
+    // ========== 解释器：方言选择（Scheme/Racket/CommonLisp 走兼容层，JSLike 走 JS 子集语法前端） ==========
     setInterpreter(args) {
       const id = Cast.toString(args.TYPE);
       if (!INTERPRETER_TYPES.includes(id)) {
@@ -2197,8 +2857,12 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
         return;
       }
       this._interpreterId = id;
-      this._alb.interpreterId = id;
+      this._alb.setDialect(id); // 安装方言兼容层（语法改写+常用绑定），旧方言绑定自动清理
       this._alb.env.setLocal('*interpreter*', ALBInternal.vStr(id));
+      // 已存在的线程解释器同步切换（否则旧线程仍停留在旧方言）
+      for (const tid in this._threads) {
+        try { this._threads[tid].setDialect(id); this._threads[tid].env.setLocal('*interpreter*', ALBInternal.vStr(id)); } catch (e) {}
+      }
     }
 
     getInterpreterId() {
@@ -2387,17 +3051,19 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       const mode = Cast.toString(args.MODE);
 
       try {
-        // 语法检查：尝试解析
-        const exprs = this._alb.parse(code);
-        debugLog('检查代码 mode=' + mode + ' 解析出' + exprs.length + '个表达式 已知函数=' + fmt(Object.keys(_definedFunctions)));
+        // 语法检查：尝试解析（类JS 方言用 JS 子集解析器）
+        const isJS = this._alb.dialect === 'JSLike';
+        const exprs = isJS ? this._alb.parseJS(code) : this._alb.parse(code);
+        debugLog('检查代码 mode=' + mode + ' 解析出' + (isJS ? exprs.body.length : exprs.length) + '个表达式 已知函数=' + fmt(Object.keys(_definedFunctions)));
 
         if (mode === 'runtime' || mode === '实际运行') {
           // 实际运行检查：创建临时解释器，复制当前环境后运行
           const tempAlb = createInterpreter();
+          tempAlb.setDialect(this._alb.dialect || 'Normal'); // 检查时也启用当前方言语法
           for (const [key, val] of this._alb.env.vars) {
             try { tempAlb.env.setLocal(key, val); } catch(e) {}
           }
-          const r = tempAlb.runExprs(exprs);
+          const r = isJS ? tempAlb.run(code) : tempAlb.runExprs(exprs);
           debugLog('实际运行检查完成 结果=' + fmt(r.result));
         }
 
@@ -2441,11 +3107,11 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     l10n: {
       "zh-cn": {
         "extensionName": "LISP 解释器",
-        "description": "高效的模组开发，支持对象、函数和模块"
+        "description": "高效的模组开发，支持对象、函数和模块，甚至更多解释器"
       },
       en: {
         "extensionName": "LISP Interpreter",
-        "description": "Efficient modding, support for objects, functions, and modules"
+        "description": "Efficient modding, support for objects, functions, and modules, even more interpreters"
       }
     }
   };

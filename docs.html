@@ -78,6 +78,7 @@
     <li><a href="#return">返回值机制</a></li>
     <li><a href="#advanced">高级：ALB 值构造</a></li>
     <li><a href="#interpreter">解释器：方言选择</a></li>
+    <li><a href="#modules">模块：函数模块化</a></li>
     <li><a href="#tools">工具：可扩展积木</a></li>
     <li><a href="#wrapper">值包装与预览</a></li>
     <li class="group">实践</li>
@@ -353,7 +354,7 @@ EOF
   </table>
 
   <h2 id="blocks">积木详解</h2>
-  <p>扩展共 29 个积木（另有文档按钮与分组标签），分 <strong>基础 / 高级 / 解释器 / 工具</strong> 四组。类型标记：<span class="tag hat">帽子</span> <span class="tag cmd">命令</span> <span class="tag rep">报告</span> <span class="tag bool">布尔</span>。线程参数 <code>THREAD</code> 留空时作用于主解释器。基础组如下，其余各组见后文专节。</p>
+  <p>扩展共 34 个积木（另有文档按钮与分组标签），分 <strong>基础 / 高级 / 解释器 / 模块 / 工具</strong> 五组。类型标记：<span class="tag hat">帽子</span> <span class="tag cmd">命令</span> <span class="tag rep">报告</span> <span class="tag bool">布尔</span>。线程参数 <code>THREAD</code> 留空时作用于主解释器。基础组如下，其余各组见后文专节。</p>
 
   <div class="block-card">
     <h3>定义函数 <span class="tag hat">帽子</span></h3>
@@ -366,14 +367,14 @@ EOF
     <h3>注册函数（帽子脚本） <span class="tag cmd">命令</span></h3>
     <img class="block-img" src="images/registerFunc.svg" alt="注册函数 [FUNC] 参数 [PARAMS] [RETURN]">
     <p>把函数名注册到解释器，使其可被调用。<strong>仅注册，不预跑帽子</strong>；函数体在被调用时才异步执行。参数名按位置注入。</p>
-    <p class="args">PARAMS：参数名 JSON 数组，如 <code>["x","y"]</code> · RETURN：有返回值 / 无返回值</p>
+    <p class="args">PARAMS：参数名 JSON 数组，如 <code>["x","y"]</code> · RETURN：有返回值 / 无返回值 · 可扩展「到模块」参数（点 + 展开，最多 1 个）：填模块名则注册到模块，需导入后调用（见<a href="#modules">模块</a>）</p>
   </div>
 
   <div class="block-card">
     <h3>注册函数（ALB 代码） <span class="tag cmd">命令</span></h3>
     <img class="block-img" src="images/registerCode.svg" alt="注册函数 [FUNC] 参数 [PARAMS] 代码 [CODE]">
     <p>函数体直接是 Lisp 代码。调用时<strong>同步执行</strong>代码并返回结果，不触发帽子、无需等待。适合纯计算函数。</p>
-    <p class="args">CODE：Lisp 代码，如 <code>(+ x y)</code> · PARAMS：<code>["x","y"]</code></p>
+    <p class="args">CODE：Lisp 代码，如 <code>(+ x y)</code> · PARAMS：<code>["x","y"]</code> · 可扩展「到模块」参数（最多 1 个）：填模块名则注册到模块，需导入后调用（见<a href="#modules">模块</a>）</p>
     <pre><code>注册函数 [add] 参数 ["x","y"] 代码 [(+ x y)]
 (表达式 [(add 3 4)])    ; 立即得到 7</code></pre>
   </div>
@@ -503,18 +504,74 @@ EOF
   <p>解释器组用于选择/查询当前 Lisp 方言，位于高级组之后。</p>
   <table>
     <tr><th>积木</th><th>类型</th><th>说明</th></tr>
-    <tr><td><code>设置解释器为 [TYPE]</code></td><td><span class="tag cmd">命令</span></td><td>下拉菜单：Normal / Scheme / Racket / CommonLisp / Clojure，默认 Normal。<strong>菜单不可放入积木</strong>（acceptReporters: false），只能下拉选择</td></tr>
+    <tr><td><code>设置解释器为 [TYPE]</code></td><td><span class="tag cmd">命令</span></td><td>下拉菜单：Normal / Scheme / Racket / CommonLisp / 类JS（ID <code>JSLike</code>），默认 Normal。<strong>菜单不可放入积木</strong>（acceptReporters: false），只能下拉选择</td></tr>
     <tr><td><code>获取当前解释器ID</code></td><td><span class="tag rep">报告</span></td><td>返回当前选择的方言 ID（如 <code>Scheme</code>）</td></tr>
   </table>
   <img class="block-img" src="images/setInterpreter.svg" alt="设置解释器为 [Normal ▾]">
   <img class="block-img" src="images/getInterpreterID.svg" alt="获取当前解释器ID">
   <h3>与解释器内核的集成</h3>
   <ul class="tight">
-    <li>切换时同步到主解释器实例，并向 Lisp 环境绑定 <code>*interpreter*</code> 变量，代码里可直接读：<code>(print *interpreter*)</code>；</li>
-    <li>新建线程复制主环境，自动继承当前方言 ID；</li>
+    <li>切换时同步到主解释器与<strong>所有已存在的线程解释器</strong>，并向 Lisp 环境绑定 <code>*interpreter*</code> 变量，代码里可直接读：<code>(print *interpreter*)</code>；</li>
+    <li>新建线程复制主环境，自动继承当前方言（兼容层绑定 + 语法改写）；</li>
+    <li>切换时自动清理旧方言绑定，并恢复被方言覆盖的内核内置（如 <code>error</code>）；</li>
     <li>非法类型拒绝切换，按报错模式输出 warn。</li>
   </ul>
-  <div class="note">目前五个方言选项共用同一个现成 ALB 内核，ID 记录选择并暴露给 Lisp 侧；后续接入各方言独立内核时，积木接口不变。</div>
+  <h3>方言兼容层（Scheme / Racket / CommonLisp）</h3>
+  <p>三个方言在 ALB 内核上以<strong>兼容层</strong>实现：求值时把方言语法逐层改写为内核形式，并安装该方言的常用函数/常量；<code>quote</code> 内的数据不改写。内核同时新增 <code>set!</code>（赋值）与 <code>function</code>（配合 <code>#'</code> 读取宏）特殊形式，所有方言可用。</p>
+  <table>
+    <tr><th>方言</th><th>语法改写</th><th>常用绑定（节选）</th></tr>
+    <tr><td><code>Scheme</code></td><td><code>lambda</code>→func、<code>begin</code>→do、绑定对 <code>let</code>→let*、<code>and</code>/<code>or</code>（短路）、<code>unless</code>、<code>cond</code>、<code>define</code> 签名、<code>import</code>→use</td><td><code>#t</code>/<code>#f</code>、display/write、null?/pair?/number?/eq?/equal?、string-append/substring、expt/modulo/quotient/gcd/lcm、vector-ref/make-vector、for-each、member/assoc、error</td></tr>
+    <tr><td><code>Racket</code></td><td>同 Scheme</td><td>Scheme 全部 + <code>add1</code>/<code>sub1</code>、first/rest、<code>empty</code>、displayln、cons?/void?</td></tr>
+    <tr><td><code>CommonLisp</code></td><td><code>defun</code>→define、<code>progn</code>→do、<code>setq</code>/<code>setf</code>→set!、<code>incf</code>/<code>decf</code>、<code>defparameter</code>/<code>defvar</code>、<code>let</code>→let*、<code>the</code>、<code>lambda</code>、<code>use-package</code>→use</td><td><code>t</code>、1+/1-、mapcar/funcall/reduce、format（~A/~%）、null/atom/consp/numberp/equalp、member/assoc/remove/subseq、gensym、<code>#'</code> 函数引用</td></tr>
+  </table>
+  <div class="note">兼容层不是完整方言内核：无尾调用保证；CL 的 <code>let</code> 实为顺序绑定（等价 let*）；<code>format</code> 仅支持 <code>~A</code>/<code>~%</code>；真值判断沿用内核（0/空串为假），非严格 Scheme「仅 #f 为假」语义。</div>
+  <h3>类JS（JSLike）：JS 子集语法前端</h3>
+  <p>选「类JS」后，<code>运行</code>/<code>表达式</code>/<code>检查代码</code> 改用 JS 子集语法（不再是 S-表达式）；<strong>没有 JS 标准库</strong>（Math/JSON/console 等都不存在），标识符只解析到 ALB 环境绑定，可调用的就是 <code>print</code>/<code>len</code>/<code>map</code>/<code>fold</code> 这类内核函数与帽子函数。帽子异步、循环溢出保护、控制台输出照常生效；模块导入用 <code>require("模块名")</code>（见<a href="#modules">模块</a>）。</p>
+  <ul class="tight">
+    <li>语句：<code>let</code>/<code>const</code>/<code>var</code>、<code>function</code> 声明、<code>if</code>/<code>else</code>、<code>while</code>、<code>do-while</code>、<code>for(;;)</code>、<code>for-of</code>/<code>for-in</code>、<code>break</code>/<code>continue</code>/<code>return</code>、<code>try</code>/<code>catch</code>/<code>finally</code>、块级作用域；分号可省，支持 // 与 /* */ 注释；</li>
+    <li>表达式：算术/比较/逻辑（短路）、三目、赋值与复合赋值、<code>++</code>/<code>--</code>、箭头函数、数组/对象字面量、成员访问（<code>o.k</code>/<code>a[i]</code>/<code>.length</code>）；<code>true</code>/<code>false</code>→ 1/0，<code>null</code>→ nil；</li>
+    <li>数组→ALB 列表，对象→ALB 字典，可与内核函数/值构造积木互操作；字符串 + 数字按 JS 语义拼接。</li>
+  </ul>
+  <pre><code>// 类JS 示例：函数就是 print/len/fold 这些 ALB 绑定
+function sum(n) {
+  let s = 0;
+  for (let i = 1; i &lt;= n; i++) s += i;
+  return s;
+}
+print("1..100 =", sum(100));   // 输出 1..100 = 5050
+fold((a, b) =&gt; a + b, [1, 2, 3], 0)  // =&gt; 6</code></pre>
+  <div class="note">不支持：模板字符串、解构、class、throw 语句、展开运算符、函数提升（先声明后调用）；<code>==</code> 与 <code>===</code> 同为值比较。连字符后跟字母时并入标识符（可调 <code>str-repeat</code> 等内核名），因此<strong>减法请写 <code>a - b</code></strong>（带空格，<code>a-b</code> 会被视为标识符；<code>i--</code> 自减不受影响）。切回其它方言后 JS 语法不再可用。</div>
+  <h3>安全沙箱</h3>
+  <p>类JS 是手写解释器（词法/解析/求值全部自实现），<strong>不使用 eval / new Function</strong>，代码无法触碰宿主：无网络/DOM/存储/定时器访问，无 JS 标准库；对象与成员访问基于 Map，<code>__proto__</code>/<code>constructor</code> 只是普通键，无原型污染；函数值的成员访问返回 nil，无法沿 <code>.native</code>/<code>.call</code> 逃逸。资源耗尽类风险由解释器护栏统一拦截（报可捕获的 ALBError，不会卡死页面）：</p>
+  <ul class="tight">
+    <li>循环预算：整段运行累计（嵌套循环共享），超过「设置循环 … 次溢出」即报 LoopLimitError；</li>
+    <li>递归深度 ≤ 512 层（RecursionLimitError）；源码嵌套深度 ≤ 200 层（SyntaxError）；</li>
+    <li>数组下标赋值 ≤ 999999；字符串拼接/str-repeat 结果 ≤ 100 万字符；range/concat/make-vector 元素 ≤ 100 万；</li>
+    <li><code>range</code> 步长为 0/非有限数直接报错（修复了潜在死循环）；以上分配护栏对全部方言生效。</li>
+  </ul>
+
+  <h2 id="modules">模块：函数模块化</h2>
+  <p>注册函数的两个积木带<strong>可扩展「模块」参数</strong>（点 + 展开，最多 1 个）：填了模块名，函数就注册到该模块而非全局命名空间，需先<strong>导入</strong>才能调用；模块不存在时自动创建。模块表<strong>所有线程共享</strong>。</p>
+  <table>
+    <tr><th>方言</th><th>导入语法</th></tr>
+    <tr><td><code>Normal</code></td><td><code>(use 模块名)</code></td></tr>
+    <tr><td><code>Scheme</code> / <code>Racket</code></td><td><code>(import 模块名)</code></td></tr>
+    <tr><td><code>CommonLisp</code></td><td><code>(use-package '模块名)</code></td></tr>
+    <tr><td><code>类JS</code></td><td><code>require("模块名")</code></td></tr>
+  </table>
+  <p>导入即把模块内的函数/变量/常量<strong>复制</strong>到当前环境；未导入就调用报 <code>Not callable</code>，模块不存在报 <code>ModuleError</code>。模块内可用 <code>(export 名…)</code> 声明导出清单（非空时只导入导出名）；删除模块不影响已导入的绑定。</p>
+  <table>
+    <tr><th>积木</th><th>类型</th><th>说明</th></tr>
+    <tr><td><code>创建模块 [NAME]</code></td><td>命令</td><td>创建空模块（已存在则忽略）</td></tr>
+    <tr><td><code>拷贝函数 [FUNC] 到模块 [MODULE]</code></td><td>命令</td><td>把全局已注册函数复制进模块（全局保留）</td></tr>
+    <tr><td><code>拷贝模块 [SRC] 的函数 [FUNC] 到模块 [DST]</code></td><td>命令</td><td>模块间复制函数（目标模块自动创建）</td></tr>
+    <tr><td><code>模块 [MODULE] 创建 [变量/常量] [NAME] 值为 [VALUE]</code></td><td>命令</td><td>值按 JSON 解析（非法 JSON 按字符串），可嵌入高级组积木；常量导入后不可修改</td></tr>
+    <tr><td><code>删除模块 [NAME]</code></td><td>命令</td><td>删除模块（已导入的绑定不受影响）</td></tr>
+  </table>
+  <pre><code>注册函数 [add] 参数 ["x","y"] 代码 [(+ x y)] 到模块 [math]
+(表达式 [(use math) (add 3 4)])    ; 7
+(表达式 [(add 3 4)])               ; 报错 Not callable（未导入）</code></pre>
+  <div class="note">函数元信息（参数名/返回值/帽子脚本）仍是全局共享：同名函数注册到不同模块会互相覆盖，属已知限制；ALB 代码函数的代码随<strong>调用时</strong>的方言执行（类JS 下注册的代码应写 JS 语法）。</div>
 
   <h2 id="tools">工具：可扩展积木</h2>
   <p>工具组积木带<strong>可扩展参数</strong>：点积木上的 +/− 可动态增减输入项（基于公开的可扩展积木模块）。</p>

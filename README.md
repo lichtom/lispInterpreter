@@ -14,12 +14,13 @@
   - 帽子脚本函数：`定义` 帽子下接 Scratch 脚本，调用时异步触发帽子；
   - ALB 代码函数：`注册函数 ... 代码 [CODE]`，函数体即 Lisp 代码，调用时同步执行并返回结果。
 - **宏式参数（类似宏）**：`设置函数 [FUNC] 调用时参数返回代码文本而不计算 [是/否]`，开启后实参不求值、以代码文本传入函数体，可随时开关；主解释器与所有线程同步。
+- **函数模块化（模块组）**：注册函数两积木带可扩展「到模块」参数（最多 1 个），填模块名则函数注册进模块而非全局，需导入后调用：Normal `(use 模块名)`、Scheme/Racket `(import 模块名)`、CommonLisp `(use-package '模块名)`、类JS `require("模块名")`；另有创建模块/拷贝函数到模块/模块间拷贝/模块变量常量/删除模块 5 积木，模块表全线程共享，支持 `(export …)` 选择性导出。
 - **多线程解释器**：`创建线程` 得到独立解释器实例，互不干扰；可查询运行状态、变量、函数与返回值。
 - **可停止的异步执行**：函数帽子由 runtime 正常逐帧推进，`运行`/`表达式` 积木 await 帽子跑完后用捕获的返回值重算（嵌套依赖调用逐层收敛），红停止按钮可随时中断。
 - **字符串插值与多行文本**：反引号 `` `hello ${name}` ``、 heredoc `&lt;&lt;EOF ... EOF`。
 - **ALB 值构造积木（高级组）**：数字 / 字符串 / 符号 / 列表 / 字典 / 向量 / **函数 lambda** / 结构体 / 空值，补齐全部 Lisp 值类型；返回包装对象，点击有 HTML 预览，嵌入「返回值」/「附带变量」即把真实对象传给 Lisp。
 - **可扩展工具积木（工具组）**：`创建列表` / `创建字典` 点 +/− 动态增减参数项，返回普通 JS 数组/对象。
-- **解释器方言选择（解释器组）**：`设置解释器为 [Normal/Scheme/Racket/CommonLisp/Clojure]` 下拉菜单（不可放入积木）与 `获取当前解释器ID`；选择同步到 Lisp 变量 `*interpreter*`，新线程自动继承（各方言暂共用 ALB 内核）。
+- **解释器方言选择（解释器组）**：`设置解释器为 [Normal/Scheme/Racket/CommonLisp/类JS]` 下拉菜单（不可放入积木）与 `获取当前解释器ID`；Scheme / Racket / CommonLisp 在 ALB 内核上以兼容层实现（语法改写 + 常用绑定，如 `lambda`/`defun`/`mapcar`/`#t`）；类JS（ID `JSLike`）为 JS 子集语法前端：写 `let`/`function`/`for`/箭头函数，但没有 JS 标准库，函数全部来自 ALB 绑定（`print`/`len`/`fold` 等）；手写解释器不用 eval，无宿主访问/原型污染，内置递归深度、嵌套深度、循环累计预算与分配上限等 DoS 护栏（详见文档「安全沙箱」）；选择同步到 Lisp 变量 `*interpreter*`，新线程自动继承，切换时旧方言绑定自动清理。
 - **输入兼容与控制台输出**：JSON 输入框兼容 SafeObject 等 String 包装类（自动递归解包）；`print` 与报错输出到 Gandi 控制台（logSystem）。
 
 ## 快速开始
@@ -50,8 +51,8 @@
 | 积木 | 类型 | 说明 |
 | --- | --- | --- |
 | `定义 [FUNC] 参数 [PARAMS] 线程 [THREAD]` | 帽子 | 定义帽子脚本函数，PARAMS/THREAD 由运行时注入 |
-| `注册函数 [FUNC] 参数 [PARAMS] [RETURN]` | 命令 | 注册帽子脚本函数（仅注册，不预跑） |
-| `注册函数 [FUNC] 参数 [PARAMS] 代码 [CODE]` | 命令 | 注册 ALB 代码函数（同步执行） |
+| `注册函数 [FUNC] 参数 [PARAMS] [RETURN]` | 命令 | 注册帽子脚本函数（仅注册，不预跑）；可扩展「到模块」参数（最多1）填模块名则注册进模块 |
+| `注册函数 [FUNC] 参数 [PARAMS] 代码 [CODE]` | 命令 | 注册 ALB 代码函数（同步执行）；同样带可扩展「到模块」参数 |
 | `设置函数 [FUNC] 调用时参数返回代码文本而不计算（类似宏）[ENABLE]` | 命令 | 宏式调用开关：是=实参传代码文本不求值，否=恢复普通求值 |
 | `运行 [CODE] 附带变量 [VARS] 线程 [THREAD] [ASYNC]` | 命令 | 运行 Lisp 代码，可等待完成或直接运行 |
 | `表达式 [EXPR] 附带变量 [VARS] 线程 [THREAD]` | 报告 | 求值表达式，含函数调用时等待并返回结果 |
@@ -84,8 +85,18 @@
 
 | 积木 | 类型 | 说明 |
 | --- | --- | --- |
-| `设置解释器为 [TYPE]` | 命令 | 菜单 Normal/Scheme/Racket/CommonLisp/Clojure，不可放入积木；同步 Lisp 变量 `*interpreter*` |
+| `设置解释器为 [TYPE]` | 命令 | 菜单 Normal/Scheme/Racket/CommonLisp/类JS（JSLike），不可放入积木；Scheme/Racket/CommonLisp 启用兼容层（语法改写+常用绑定），类JS 改用 JS 子集语法（无 JS 标准库，函数来自 ALB 绑定）；同步 Lisp 变量 `*interpreter*` |
 | `获取当前解释器ID` | 报告 | 返回当前方言 ID，默认 Normal |
+
+模块组（模块表全线程共享；导入语法：Normal `(use 名)`、Scheme/Racket `(import 名)`、CommonLisp `(use-package '名)`、类JS `require("名")`）：
+
+| 积木 | 说明 |
+| --- | --- |
+| `创建模块 [NAME]` | 创建空模块（已存在则忽略；注册到模块时也会自动创建） |
+| `拷贝函数 [FUNC] 到模块 [MODULE]` | 把全局已注册函数复制进模块（全局保留） |
+| `拷贝模块 [SRC] 的函数 [FUNC] 到模块 [DST]` | 模块间复制函数（目标模块自动创建） |
+| `模块 [MODULE] 创建 [变量/常量] [NAME] 值为 [VALUE]` | 值按 JSON 解析（非法 JSON 按字符串），可嵌入高级组积木；常量导入后不可修改 |
+| `删除模块 [NAME]` | 删除模块（已导入的绑定不受影响） |
 
 工具组（可扩展参数，点 +/− 增减输入项，返回普通 JS 数据结构）：
 
@@ -96,19 +107,7 @@
 
 ## 安装
 
-本扩展为自定义扩展（`extension.js`，扩展 ID `lispInterpreter`）。在 CCW / 支持自定义扩展的 Scratch 改版中，通过「加载自定义扩展」选择本目录的 `extension.js` 即可。
-
-## 目录结构
-
-```
-lispInterpreter/
-├── src/
-│   └── extension.js   # 扩展本体（ALB 内核 + Scratch 积木）
-├── images/            # 积木截图与图标（文档引用）
-├── index.html         # 扩展主页
-├── README.md          # 本简介
-└── docs.html          # 详细文档（语法 / 函数 / 积木）
-```
+本扩展为自定义扩展（扩展 ID `lispInterpreter`）。在 CCW / 支持自定义扩展的 Scratch 改版中，通过「加载自定义扩展」输入 `lispInterpreter` 即可。
 
 ## 许可
 
