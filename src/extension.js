@@ -3182,14 +3182,51 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
             comment: [[/[^/*]+/, 'comment'], [/\*\//, 'comment', '@pop'], [/[/*]/, 'comment']]
           }
         };
+        // 语言配置：括号匹配/自动闭合/注释快捷键/缩进规则（setLanguageConfiguration）
+        const lispConf = {
+          comments: { lineComment: ';' },
+          brackets: [['(', ')'], ['[', ']'], ['{', '}']],
+          autoClosingPairs: [
+            { open: '(', close: ')' }, { open: '[', close: ']' }, { open: '{', close: '}' },
+            { open: '"', close: '"' }, { open: '`', close: '`' },
+          ],
+          surroundingPairs: [
+            { open: '(', close: ')' }, { open: '[', close: ']' }, { open: '{', close: '}' },
+            { open: '"', close: '"' }, { open: '`', close: '`' },
+          ],
+          indentationRules: {
+            increaseIndentPattern: /[([][^)\]]*$/,
+            decreaseIndentPattern: /^\s*[)\]]/,
+          },
+        };
+        const jsConf = {
+          comments: { lineComment: '//', blockComment: ['/*', '*/'] },
+          brackets: [['(', ')'], ['[', ']'], ['{', '}']],
+          autoClosingPairs: [
+            { open: '(', close: ')' }, { open: '[', close: ']' }, { open: '{', close: '}' },
+            { open: '"', close: '"' }, { open: "'", close: "'" }, { open: '`', close: '`' },
+          ],
+          surroundingPairs: [
+            { open: '(', close: ')' }, { open: '[', close: ']' }, { open: '{', close: '}' },
+            { open: '"', close: '"' }, { open: "'", close: "'" }, { open: '`', close: '`' },
+          ],
+          indentationRules: {
+            increaseIndentPattern: /^.*\{[^}"']*$/,
+            decreaseIndentPattern: /^\s*\}/,
+          },
+        };
         for (const ft of FILE_FORMATS) {
           const id = 'alb-' + ft.format;
           try {
-            // 幂等：已注册过的语言跳过（扩展重复加载不重复注册）
+            // 幂等：语言已注册则跳过 register；tokenizer/配置每次覆盖设置（旧版注册的语言也能补上新配置）
             const langs = typeof monaco.languages.getLanguages === 'function' ? monaco.languages.getLanguages() : [];
-            if (langs.some(l => l.id === id)) continue;
-            monaco.languages.register({ id, extensions: ft.exts, aliases: [ft.name], mimetypes: ['text/plain'] });
+            if (!langs.some(l => l.id === id)) {
+              monaco.languages.register({ id, extensions: ft.exts, aliases: [ft.name], mimetypes: ['text/plain'] });
+            }
             monaco.languages.setMonarchTokensProvider(id, ft.dialect === 'JSLike' ? jsTokens : lispTokens);
+            if (typeof monaco.languages.setLanguageConfiguration === 'function') {
+              monaco.languages.setLanguageConfiguration(id, ft.dialect === 'JSLike' ? jsConf : lispConf);
+            }
           } catch (e) { /* 单个语言注册失败不影响其余 */ }
         }
       } catch (e) { console.warn('[Lisp] 注册语法高亮失败:', e); }
