@@ -80,6 +80,7 @@
     <li><a href="#interpreter">解释器：方言选择</a></li>
     <li><a href="#modules">模块：函数模块化</a></li>
     <li><a href="#tools">工具：可扩展积木</a></li>
+    <li><a href="#files">文件支持</a></li>
     <li><a href="#wrapper">值包装与预览</a></li>
     <li class="group">实践</li>
     <li><a href="#examples">完整示例</a></li>
@@ -354,7 +355,7 @@ EOF
   </table>
 
   <h2 id="blocks">积木详解</h2>
-  <p>扩展共 34 个积木（另有文档按钮与分组标签），分 <strong>基础 / 高级 / 解释器 / 模块 / 工具</strong> 五组。类型标记：<span class="tag hat">帽子</span> <span class="tag cmd">命令</span> <span class="tag rep">报告</span> <span class="tag bool">布尔</span>。线程参数 <code>THREAD</code> 留空时作用于主解释器。基础组如下，其余各组见后文专节。</p>
+  <p>扩展共 41 个积木（另有文档按钮与分组标签），分 <strong>基础 / 高级 / 解释器 / 模块 / 工具</strong> 五组。类型标记：<span class="tag hat">帽子</span> <span class="tag cmd">命令</span> <span class="tag rep">报告</span> <span class="tag bool">布尔</span>。线程参数 <code>THREAD</code> 留空时作用于主解释器。基础组如下，其余各组见后文专节。</p>
 
   <div class="block-card">
     <h3>定义函数 <span class="tag hat">帽子</span></h3>
@@ -366,6 +367,7 @@ EOF
   <div class="block-card">
     <h3>注册函数（帽子脚本） <span class="tag cmd">命令</span></h3>
     <img class="block-img" src="images/registerFunc.svg" alt="注册函数 [FUNC] 参数 [PARAMS] [RETURN]">
+    <img class="block-img" src="images/registerFuncModule.svg" alt="注册函数 [FUNC] 参数 [PARAMS] [RETURN] 到模块 [myModule]（展开状态）">
     <p>把函数名注册到解释器，使其可被调用。<strong>仅注册，不预跑帽子</strong>；函数体在被调用时才异步执行。参数名按位置注入。</p>
     <p class="args">PARAMS：参数名 JSON 数组，如 <code>["x","y"]</code> · RETURN：有返回值 / 无返回值 · 可扩展「到模块」参数（点 + 展开，最多 1 个）：填模块名则注册到模块，需导入后调用（见<a href="#modules">模块</a>）</p>
   </div>
@@ -373,6 +375,7 @@ EOF
   <div class="block-card">
     <h3>注册函数（ALB 代码） <span class="tag cmd">命令</span></h3>
     <img class="block-img" src="images/registerCode.svg" alt="注册函数 [FUNC] 参数 [PARAMS] 代码 [CODE]">
+    <img class="block-img" src="images/registerCodeModule.svg" alt="注册函数 [FUNC] 参数 [PARAMS] 代码 [CODE] 到模块 [myModule]（展开状态）">
     <p>函数体直接是 Lisp 代码。调用时<strong>同步执行</strong>代码并返回结果，不触发帽子、无需等待。适合纯计算函数。</p>
     <p class="args">CODE：Lisp 代码，如 <code>(+ x y)</code> · PARAMS：<code>["x","y"]</code> · 可扩展「到模块」参数（最多 1 个）：填模块名则注册到模块，需导入后调用（见<a href="#modules">模块</a>）</p>
     <pre><code>注册函数 [add] 参数 ["x","y"] 代码 [(+ x y)]
@@ -403,6 +406,18 @@ EOF
       <li><strong>直接运行</strong>：立即返回，帽子在后台运行，用「线程正在运行?」查询状态。</li>
     </ul>
     <p class="args">CODE：默认 <code>(print "hello")</code> · VARS：默认 <code>{}</code> · ASYNC：等待完成 / 直接运行</p>
+  </div>
+
+  <div class="block-card">
+    <h3>运行文件 <span class="tag cmd">命令</span></h3>
+    <img class="block-img" src="images/runFile.svg" alt="运行文件 [FILE] 附带变量 [VARS] 线程 [THREAD] [ASYNC]">
+    <p>从 <strong>Gandi 文件系统</strong>读取一个解释器文件并执行其内容。<code>FILE</code> 是动态文件菜单（列出项目里所有 <code>.alb / .scm / .rkt / .lisp / .cl / .aljs</code> 文件），也接受报告积木传入的文件名。读出内容后完全委托「运行代码」执行：<code>VARS</code> 注入变量、<code>THREAD</code> 选择解释器、<code>ASYNC</code> 等待/直接运行，语义与「运行代码」完全一致。</p>
+    <ul class="tight">
+      <li>文件按<strong>当前方言</strong>执行（与「运行代码」相同），后缀只用于菜单筛选；</li>
+      <li>未选文件 / 读取失败时按报错模式输出 warn 并跳过，不抛错中断脚本；</li>
+      <li>文件类型注册与语法高亮见<a href="#files">文件支持</a>专节。</li>
+    </ul>
+    <p class="args">FILE：文件菜单（默认空） · VARS：默认 <code>{}</code> · THREAD：留空作用于主解释器 · ASYNC：等待完成 / 直接运行</p>
   </div>
 
   <div class="block-card">
@@ -553,25 +568,49 @@ fold((a, b) =&gt; a + b, [1, 2, 3], 0)  // =&gt; 6</code></pre>
   <h2 id="modules">模块：函数模块化</h2>
   <p>注册函数的两个积木带<strong>可扩展「模块」参数</strong>（点 + 展开，最多 1 个）：填了模块名，函数就注册到该模块而非全局命名空间，需先<strong>导入</strong>才能调用；模块不存在时自动创建。模块表<strong>所有线程共享</strong>。</p>
   <table>
-    <tr><th>方言</th><th>导入语法</th></tr>
-    <tr><td><code>Normal</code></td><td><code>(use 模块名)</code></td></tr>
-    <tr><td><code>Scheme</code> / <code>Racket</code></td><td><code>(import 模块名)</code></td></tr>
-    <tr><td><code>CommonLisp</code></td><td><code>(use-package '模块名)</code></td></tr>
-    <tr><td><code>类JS</code></td><td><code>require("模块名")</code></td></tr>
+    <tr><th>方言</th><th>导入语法</th><th>带前缀导入</th></tr>
+    <tr><td><code>Normal</code></td><td><code>(use 模块名)</code></td><td><code>(use 模块名 :as 前缀)</code></td></tr>
+    <tr><td><code>Scheme</code> / <code>Racket</code></td><td><code>(import 模块名)</code></td><td><code>(import 模块名 :as 前缀)</code></td></tr>
+    <tr><td><code>CommonLisp</code></td><td><code>(use-package '模块名)</code></td><td><code>(use-package '模块名 :as 前缀)</code></td></tr>
+    <tr><td><code>类JS</code></td><td><code>require("模块名")</code></td><td><code>require("模块名","前缀")</code></td></tr>
   </table>
-  <p>导入即把模块内的函数/变量/常量<strong>复制</strong>到当前环境；未导入就调用报 <code>Not callable</code>，模块不存在报 <code>ModuleError</code>。模块内可用 <code>(export 名…)</code> 声明导出清单（非空时只导入导出名）；删除模块不影响已导入的绑定。</p>
+  <p>导入即把模块内的函数/变量/常量<strong>复制</strong>到当前环境；未导入就调用报 <code>Not callable</code>，模块不存在报 <code>ModuleError</code>。<strong>带前缀导入</strong>时绑定为 <code>前缀.名字</code>（如 <code>(use math :as m)</code> 后 <code>(m.add 1 2)</code>），避免同名覆盖；类JS 的前缀绑定为字典，用成员访问 <code>m.add(1,2)</code>。用「在模块运行代码」积木可在模块内执行 <code>(export 名…)</code> 声明导出清单（非空时只导入导出名）；「注册模块」积木是导入的积木版（等效 <code>use</code>，作用于主解释器+所有线程，前缀参数等效 <code>:as</code>）；删除模块不影响已导入的绑定。</p>
   <table>
     <tr><th>积木</th><th>类型</th><th>说明</th></tr>
     <tr><td><code>创建模块 [NAME]</code></td><td>命令</td><td>创建空模块（已存在则忽略）</td></tr>
     <tr><td><code>拷贝函数 [FUNC] 到模块 [MODULE]</code></td><td>命令</td><td>把全局已注册函数复制进模块（全局保留）</td></tr>
     <tr><td><code>拷贝模块 [SRC] 的函数 [FUNC] 到模块 [DST]</code></td><td>命令</td><td>模块间复制函数（目标模块自动创建）</td></tr>
     <tr><td><code>模块 [MODULE] 创建 [变量/常量] [NAME] 值为 [VALUE]</code></td><td>命令</td><td>值按 JSON 解析（非法 JSON 按字符串），可嵌入高级组积木；常量导入后不可修改</td></tr>
-    <tr><td><code>删除模块 [NAME]</code></td><td>命令</td><td>删除模块（已导入的绑定不受影响）</td></tr>
+    <tr><td><code>删除模块 [NAME]</code></td><td>命令</td><td>删除模块（已导入的绑定不受影响），同步清理注册标记，同名函数可重新全局注册</td></tr>
+    <tr><td><code>（模块）设置函数 [FUNC] …类似宏 [ENABLE]</code></td><td>命令</td><td>同基础组的宏式开关，同步范围含所有模块里的同名函数</td></tr>
+    <tr><td><code>在模块 [NAME] 运行代码 [CODE]</code></td><td>命令</td><td>在模块环境内执行代码：<code>let</code>/<code>define</code>/<code>export</code> 留在模块内，可读内置函数与全局变量；方言随当前解释器（类JS 下写 JS 语法）</td></tr>
+    <tr><td><code>注册模块 [NAME] 前缀 [PREFIX]</code></td><td>命令</td><td>积木版导入：把模块绑定复制进主解释器+所有线程（等效 <code>use</code>），新线程自动继承；前缀非空时绑定为 <code>前缀.名字</code>（等效 <code>:as</code>）</td></tr>
+    <tr><td><code>所有模块</code></td><td>报告</td><td>全部模块名的 JSON 数组（同「线程的所有变量」风格）</td></tr>
+    <tr><td><code>模块 [NAME] 的所有函数</code></td><td>报告</td><td>模块内函数名的 JSON 数组；模块不存在返回 <code>[]</code></td></tr>
   </table>
+  <p><strong>积木图示</strong>：</p>
+  <img class="block-img" src="images/createModel.svg" alt="创建模块 [myModule]">
+  <img class="block-img" src="images/copyFuncToModel.svg" alt="拷贝函数 [myFunc] 到模块 [myModule]">
+  <img class="block-img" src="images/copyModelFuncToOtherModel.svg" alt="拷贝模块 [myModule] 的函数 [myFunc] 到模块 [otherModule]">
+  <img class="block-img" src="images/moduleCreateVarOrConst.svg" alt="模块 [myModule] 创建 [变量] [x] 值为 [0]">
+  <img class="block-img" src="images/deleteModule.svg" alt="删除模块 [myModule]">
+  <img class="block-img" src="images/moduleFuncLazy.svg" alt="（模块）设置函数 [myFunc] 调用时参数返回代码文本而不计算（类似宏）[是]">
+  <img class="block-img" src="images/runModuleCode.svg" alt="在模块 [myModule] 运行代码 [(export myFunc)]">
+  <img class="block-img" src="images/registerModule.svg" alt="注册模块 [myModule] 前缀 []">
+  <img class="block-img" src="images/allModules.svg" alt="所有模块">
+  <img class="block-img" src="images/moduleFuncs.svg" alt="模块 [myModule] 的所有函数">
   <pre><code>注册函数 [add] 参数 ["x","y"] 代码 [(+ x y)] 到模块 [math]
 (表达式 [(use math) (add 3 4)])    ; 7
-(表达式 [(add 3 4)])               ; 报错 Not callable（未导入）</code></pre>
-  <div class="note">函数元信息（参数名/返回值/帽子脚本）仍是全局共享：同名函数注册到不同模块会互相覆盖，属已知限制；ALB 代码函数的代码随<strong>调用时</strong>的方言执行（类JS 下注册的代码应写 JS 语法）。</div>
+(表达式 [(add 3 4)])               ; 报错 Not callable（未导入）
+
+在模块 [math] 运行代码 [(define (sq x) (* x x)) (export add sq)]
+注册模块 [math]                    ; 之后免 use 直接 (表达式 [(sq 5)]) =&gt; 25
+
+(表达式 [(use math :as m) (m.add 3 4)])   ; 7（前缀导入，不占全局名）
+注册模块 [math] 前缀 [m]           ; 等效积木版；类JS 用 require("math","m") 后 m.add(3,4)
+(表达式 [(所有模块)])              ; ["math"]
+(表达式 [(模块 [math] 的所有函数)]) ; ["add","sq"]</code></pre>
+  <div class="note">代码函数（注册函数…代码）的元信息<strong>按模块隔离</strong>（同名跨模块互不覆盖），且在<strong>模块环境</strong>执行：模块变量/常量无需导入即可见；删除模块后已导入的函数仍可执行。剩余限制：<strong>帽子函数</strong>（注册函数…有/无返回值）的帽子脚本与返回值元信息仍按函数名全局共享（帽子按名匹配，属机制使然）。ALB 代码函数的代码随<strong>调用时</strong>的方言执行（类JS 下注册的代码应写 JS 语法）。</div>
 
   <h2 id="tools">工具：可扩展积木</h2>
   <p>工具组积木带<strong>可扩展参数</strong>：点积木上的 +/− 可动态增减输入项（基于公开的可扩展积木模块）。</p>
@@ -579,10 +618,32 @@ fold((a, b) =&gt; a + b, [1, 2, 3], 0)  // =&gt; 6</code></pre>
     <tr><th>积木</th><th>参数规则</th><th>返回</th></tr>
     <tr><td><code>创建列表</code></td><td>每点 + 增加一项（文本/数字），逗号分隔</td><td>普通 JS 数组</td></tr>
     <tr><td><code>创建字典</code></td><td>每点 + 增加一对 键:值，默认 键N:值</td><td>普通 JS 对象</td></tr>
+    <tr><td><code>获取文件 [FILE] 的内容</code></td><td>FILE 为动态文件菜单（<strong>任意类型</strong>，含非解释器文件），可放入积木</td><td>文件文本（读取失败返回空串）</td></tr>
   </table>
   <p>与高级组不同，工具组返回<strong>普通 JS 数据结构</strong>（而非 ALB 内部对象）；项里可嵌入其它积木（包括高级组返回值，会自动转回普通值）。嵌入「返回值」或「附带变量」时自动转为 Lisp 列表/字典。</p>
   <pre><code>创建列表 [苹果] , [5] , [(列表 [1,2])]      ; =&gt; ["苹果",5,[1,2]]
 创建字典 [name] : [Tom] , [age] : [12]   ; =&gt; {"name":"Tom","age":"12"}</code></pre>
+  <img class="block-img" src="images/fileContent.svg" alt="获取文件 [FILE] 的内容">
+  <p>「获取文件的内容」把 Gandi 项目里<strong>任意文件</strong>读为文本（UTF-8 解码），适合读配置、数据文件后交给 <code>json-parse</code> 等内置函数处理；文件菜单没有文件时显示「📁 没有文件」。读取失败按报错模式输出 warn 并返回空串。</p>
+
+  <h2 id="files">文件支持</h2>
+  <p>扩展加载时向 <strong>Gandi 文件系统</strong>注册五种解释器文件类型（幂等，重复加载不重复注册），并在 <strong>Monaco 编辑器</strong>中注册对应语言的语法高亮：</p>
+  <table>
+    <tr><th>方言</th><th>文件类型</th><th>后缀</th><th>高亮风格</th></tr>
+    <tr><td><code>Normal</code></td><td>ALB</td><td><code>.alb</code></td><td>Lisp 系（<code>;</code> 注释、字符串、关键字、括号）</td></tr>
+    <tr><td><code>Scheme</code></td><td>Scheme</td><td><code>.scm</code></td><td>Lisp 系</td></tr>
+    <tr><td><code>Racket</code></td><td>Racket</td><td><code>.rkt</code></td><td>Lisp 系</td></tr>
+    <tr><td><code>CommonLisp</code></td><td>Common Lisp</td><td><code>.lisp</code> / <code>.cl</code></td><td>Lisp 系</td></tr>
+    <tr><td><code>类JS</code></td><td>ALB JS</td><td><code>.aljs</code></td><td>JS 系（<code>//</code>、<code>/* */</code> 注释、JS 关键字）</td></tr>
+  </table>
+  <ul class="tight">
+    <li>注册后这些文件可在 Gandi 文件管理器中<strong>创建、上传、编辑</strong>，打开时带语法高亮；</li>
+    <li>类JS 用 <code>.aljs</code> 而非 <code>.js</code>，避免与 JavaScript 工具箱扩展的 <code>.js</code> 类型冲突；</li>
+    <li>「运行文件」菜单只列以上后缀的文件；「获取文件的内容」菜单列出<strong>全部</strong>文件；</li>
+    <li>文件相关积木仅在支持 Gandi 文件 API 的平台（CCW/白猫）生效，其他平台菜单显示「没有文件」、读取返回空。</li>
+  </ul>
+  <pre><code>运行文件 [main.alb ▾] 附带变量 [{"x":5}] 线程 [] [等待完成 ▾]
+(获取文件 [config.json ▾] 的内容)    ; 文件文本，可交给 json-parse</code></pre>
 
   <h2 id="wrapper">值包装与预览</h2>
   <p>高级/工具组积木的返回值使用<strong>继承 String 的包装类</strong>（与更好的弹窗 <code>_PanelWrapper</code>、moreDataTypes <code>SafeObject</code> 同一思路）：</p>

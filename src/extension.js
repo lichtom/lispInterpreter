@@ -945,14 +945,22 @@ function _setLoopLimit(n) { _loopLimit = n; }
 // ===== 模块表：所有解释器/线程共享（name → { env }），模块环境独立无父链 =====
 // 导入=把模块绑定复制到调用方环境（exports 非空时只导入导出名）；删除模块不影响已导入的绑定
 const _modules = new Map();
-function importModule(name, env) {
+function importModule(name, env, prefix) {
   const mod = _modules.get(name);
   if (!mod) throw new ALBError('ModuleError', 'Module not found: ' + name);
   const keys = mod.env.exports.size ? [...mod.env.exports] : [...mod.env.vars.keys()];
+  // 前缀导入：类JS 绑定为字典（m.f 走成员访问），其他方言绑定为 前缀.名字 符号
+  if (prefix && env.dialect === 'JSLike') {
+    const m = new Map();
+    for (const k of keys) { if (mod.env.vars.has(k)) m.set(k, mod.env.vars.get(k)); }
+    env.setLocal(String(prefix), vMap(m));
+    return NIL;
+  }
+  const pfx = prefix ? String(prefix) + '.' : '';
   for (const k of keys) {
     if (!mod.env.vars.has(k)) continue;
-    env.setLocal(k, mod.env.vars.get(k));
-    if (mod.env.consts.has(k)) env.consts.add(k);
+    env.setLocal(pfx + k, mod.env.vars.get(k));
+    if (mod.env.consts.has(k)) env.consts.add(pfx + k);
   }
   return NIL;
 }
@@ -982,7 +990,7 @@ function evalExpr(expr, env) {
   if (head === 'def') return evalExpr(vList([vSym('let'), items[1], items[2]]), env);
   if (head === 'try') { const tryBody = items[1]; const catchClause = items.length > 2 ? items[2] : null; const finallyClause = items.length > 3 ? items[3] : null; let r = NIL; try { r = evalExpr(tryBody, env); } catch (e) { if (catchClause && catchClause.k === 'list' && catchClause.list.length >= 3 && catchClause.list[0].k === 'str' && catchClause.list[0].s === 'catch') { const local = new Env(env); const errVal = e instanceof ALBError ? e.toVal() : vMap({ type: vStr('RuntimeError'), message: vStr(e.message) }); local.setLocal(catchClause.list[1].s, errVal); for (let i = 2; i < catchClause.list.length; i++) r = evalExpr(catchClause.list[i], local); } else throw e; } if (finallyClause) { if (finallyClause.k === 'list' && finallyClause.list.length && finallyClause.list[0].k === 'str' && finallyClause.list[0].s === 'finally') { for (let i = 1; i < finallyClause.list.length; i++) evalExpr(finallyClause.list[i], env); } else evalExpr(finallyClause, env); } return r; }
   if (head === 'match') { const val = evalExpr(items[1], env); for (let i = 2; i + 1 < items.length; i += 2) { const pat = cloneVal(items[i]); const local = new Env(env); if (patMatch(val, pat, local)) { patBind(val, pat, local); return evalExpr(items[i + 1], local); } } throw new ALBError('MatchError', 'No matching pattern for: ' + valStr(val)); }
-  if (head === 'use') { const name = items.length > 1 ? valStr(items[1]) : ''; if (!name) throw new ALBError('ModuleError', 'use: expected module name'); return importModule(name, env); }
+  if (head === 'use') { const name = items.length > 1 ? valStr(items[1]) : ''; if (!name) throw new ALBError('ModuleError', 'use: expected module name'); let prefix = ''; if (items.length > 3 && items[2].k === 'str' && items[2].sym && items[2].s === ':as') prefix = valStr(items[3]); return importModule(name, env, prefix); }
   if (head === 'quote') return items.length > 1 ? items[1] : NIL;
   if (head === 'function') return items.length > 1 ? evalExpr(items[1], env) : NIL;
   if (head === 'set!') { const name = items[1].s; const val = items.length > 2 ? evalExpr(items[2], env) : NIL; env.setLocal(name, val); return val; }
@@ -1155,7 +1163,7 @@ function normDialect(items, dialect) {
       });
       return changed ? [S('cond'), ...cs] : items;
     }
-    if (h === 'import' && items.length > 1) return [S('use'), items[1]];
+    if (h === 'import' && items.length > 1) return [S('use'), items[1], ...items.slice(2)]; // 透传 :as 前缀
   }
   if (dialect === 'CommonLisp') {
     if (h === 'defun' && items[1] && items[2] && items[2].k === 'list') return [S('define'), vList([items[1], ...items[2].list]), ...(body(3) || items.slice(3))];
@@ -1167,7 +1175,7 @@ function normDialect(items, dialect) {
     if (h === 'defparameter' || h === 'defvar') return [S('let'), items[1], items.length > 2 ? items[2] : S('nil')];
     if (h === 'let' && items[1] && items[1].k === 'list') { const bs = items[1].list.map(b => (b && b.k === 'list') ? vList([b.list[0], (b.list[1] && b.list[1].k === 'list') ? vList(normDialect(b.list[1].list, dialect)) : (b.list.length > 1 ? b.list[1] : S('nil'))]) : vList([b, S('nil')])); return [S('let*'), vList(bs), ...(body(2) || items.slice(2))]; }
     if (h === 'the') return items.length > 2 ? [S('identity'), items[2]] : items;
-    if (h === 'use-package' && items.length > 1) { let m = items[1]; if (m && m.k === 'list' && m.list.length === 2 && m.list[0].k === 'str' && m.list[0].s === 'quote') m = m.list[1]; return [S('use'), m]; }
+    if (h === 'use-package' && items.length > 1) { let m = items[1]; if (m && m.k === 'list' && m.list.length === 2 && m.list[0].k === 'str' && m.list[0].s === 'quote') m = m.list[1]; return [S('use'), m, ...items.slice(2)]; } // 透传 :as 前缀
   }
   // 无匹配规则：原样返回。子表达式在各自求值时经过 evalExpr 入口再次改写，无需在此深递归（避免误改数据列表）
   return items;
@@ -1258,8 +1266,8 @@ function installDialectBindings(env, dialect) {
     reg('values', (a) => a.length ? a[0] : NIL);
   }
   if (dialect === 'JSLike') {
-    // 类JS 用 require("模块名") 导入模块（其余绑定仍来自 ALB 环境）
-    reg('require', (a, e) => importModule(valStr(a[0]), e));
+    // 类JS 用 require("模块名") 导入模块，第二参为前缀（绑定为字典，m.f 成员访问）；其余绑定仍来自 ALB 环境
+    reg('require', (a, e) => importModule(valStr(a[0]), e, a.length > 1 ? valStr(a[1]) : ''));
   }
   return names;
 }
@@ -1592,6 +1600,10 @@ class ALBInterpreter {
   moduleSetFunc(modName, funcName, fnVal) { this.getModule(modName).env.setLocal(funcName, fnVal); return this; }
   moduleGetFunc(modName, funcName) { const v = this.getModule(modName).env.vars.get(funcName); if (!v || v.k !== 'fn') throw new ALBError('ModuleError', 'Function not found in module ' + modName + ': ' + funcName); return v; }
   moduleSet(modName, name, value, isConst) { const m = this.getModule(modName); m.env.setLocal(name, this._toAlb(value)); if (isConst) m.env.consts.add(name); else m.env.consts.delete(name); return this; }
+  moduleNames() { return [..._modules.keys()]; }
+  useModule(name, prefix) { importModule(String(name), this.env, prefix); return this; } // 积木版导入：把模块绑定复制进本解释器环境（可带前缀）
+  // 在指定环境求值整段代码（模块内运行代码用，方言随 env.dialect）
+  evalIn(src, env) { this.output = []; if (env.dialect === 'JSLike') return albToJs(jsRunSrc(src, env)); const exprs = new Parser(src).parseAll(); let result = NIL; for (const expr of exprs) result = evalExpr(expr, env); return albToJs(result); }
   parse(src) { return new Parser(src).parseAll(); }
   parseJS(src) { return new JSParser(jsLex(src)).parseProgram(); } // 类JS 语法检查用
   eval(src) { this.output = []; if (this.dialect === 'JSLike') return albToJs(jsRunSrc(src, this.env)); const exprs = new Parser(src).parseAll(); let result = NIL; for (const expr of exprs) result = evalExpr(expr, this.env); return albToJs(result); }
@@ -1630,6 +1642,10 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.registerCode': '注册函数 [FUNC] 参数 [PARAMS] 代码 [CODE]',
     'block.setFuncLazy': '设置函数 [FUNC] 调用时参数返回代码文本而不计算（类似宏）[ENABLE]',
     'block.runCode': '运行 [CODE] 附带变量 [VARS] 线程 [THREAD] [ASYNC]',
+    'block.runFile': '运行文件 [FILE] 附带变量 [VARS] 线程 [THREAD] [ASYNC]',
+    'block.fileContent': '获取文件 [FILE] 的内容',
+    'file.noAlbFile': '📁 没有解释器文件',
+    'file.noFile': '📁 没有文件',
     'block.isThreadRunning': '线程 [THREAD] 正在运行?',
     'block.funcResult': '函数 [FUNC] 的返回值',
     'block.threadResult': '线程 [THREAD] 的返回值',
@@ -1661,6 +1677,11 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.copyModuleFunc': '拷贝模块 [SRC] 的函数 [FUNC] 到模块 [DST]',
     'block.moduleVar': '模块 [MODULE] 创建 [KIND] [NAME] 值为 [VALUE]',
     'block.deleteModule': '删除模块 [NAME]',
+    'block.runModuleCode': '在模块 [NAME] 运行代码 [CODE]',
+    'block.registerModule': '注册模块 [NAME] 前缀 [PREFIX]',
+    'block.allModules': '所有模块',
+    'block.moduleFuncs': '模块 [NAME] 的所有函数',
+    'block.moduleFuncLazy': '（模块）设置函数 [FUNC] 调用时参数返回代码文本而不计算（类似宏）[ENABLE]',
     'menu.moduleVar.var': '变量',
     'menu.moduleVar.const': '常量',
     'label.moduleArg': '到模块',
@@ -1689,6 +1710,10 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.registerCode': 'register [FUNC] params [PARAMS] code [CODE]',
     'block.setFuncLazy': 'set function [FUNC] args as unevaluated code text (macro-like) [ENABLE]',
     'block.runCode': 'run [CODE] with vars [VARS] thread [THREAD] [ASYNC]',
+    'block.runFile': 'run file [FILE] with vars [VARS] thread [THREAD] [ASYNC]',
+    'block.fileContent': 'content of file [FILE]',
+    'file.noAlbFile': '📁 No interpreter files',
+    'file.noFile': '📁 No files',
     'block.isThreadRunning': 'thread [THREAD] running?',
     'block.funcResult': 'return value of [FUNC]',
     'block.threadResult': 'return value of thread [THREAD]',
@@ -1720,6 +1745,11 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.copyModuleFunc': 'copy function [FUNC] from module [SRC] to module [DST]',
     'block.moduleVar': 'module [MODULE] create [KIND] [NAME] with value [VALUE]',
     'block.deleteModule': 'delete module [NAME]',
+    'block.runModuleCode': 'run code [CODE] in module [NAME]',
+    'block.registerModule': 'register module [NAME] with prefix [PREFIX]',
+    'block.allModules': 'all modules',
+    'block.moduleFuncs': 'all functions in module [NAME]',
+    'block.moduleFuncLazy': '(module) set function [FUNC] args as unevaluated code text (macro-like) [ENABLE]',
     'menu.moduleVar.var': 'variable',
     'menu.moduleVar.const': 'constant',
     'label.moduleArg': 'to module',
@@ -1745,11 +1775,20 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
   // ========== 状态 ==========
   let _errorMode = 'report'; // 'report' 或 'silent'
   let _definedFunctions = {};
-  const _moduleFuncs = new Set(); // 注册到模块的函数名：帽子预注册跳过这些，避免泄漏到全局命名空间
+  const _moduleFuncs = new Map(); // 注册到模块的函数名 → 模块名：帽子预注册跳过这些；deleteModule 时同步清理标记
   let _debugMode = 0; // 调试日志开关（排查完可改 false）
 
   // 支持的方言菜单项（Scheme/Racket/CommonLisp 走兼容层；JSLike 为 JS 子集语法前端，菜单显示「类JS」）
   const INTERPRETER_TYPES = ['Normal', 'Scheme', 'Racket', 'CommonLisp', 'JSLike'];
+
+  // 各方言对应的 Gandi 文件类型（runtimeFormat 即后缀；类JS 用 .aljs 避免与 JavaScript 工具箱的 .js 冲突）
+  const FILE_FORMATS = [
+    { dialect: 'Normal', format: 'alb', exts: ['.alb'], name: 'ALB' },
+    { dialect: 'Scheme', format: 'scm', exts: ['.scm'], name: 'Scheme' },
+    { dialect: 'Racket', format: 'rkt', exts: ['.rkt'], name: 'Racket' },
+    { dialect: 'CommonLisp', format: 'lisp', exts: ['.lisp', '.cl'], name: 'Common Lisp' },
+    { dialect: 'JSLike', format: 'aljs', exts: ['.aljs'], name: 'ALB JS' },
+  ];
 
   // ========== 创建 ALB 解释器 ==========
   function createInterpreter() {
@@ -1918,6 +1957,8 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       } catch (e) {
         console.warn('[Lisp] 可扩展积木初始化失败:', e);
       }
+      // 注册五方言文件类型到 Gandi 文件系统 + Monaco 语法高亮（非 Gandi 环境静默跳过）
+      this._registerFileTypes();
       // 模仿 Arkos：监听项目停止/启动事件，停止时立即清理帽子线程
       if (runtime && typeof runtime.on === 'function') {
         runtime.on('PROJECT_STOP_ALL', () => {
@@ -2268,6 +2309,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
             disableMonitor: true,
             text: translate('block.threadResult'),
             arguments: {
+              THREAD: { type: ArgumentType.STRING, defaultValue: '' },
             }
           },
           // 线程的所有变量
@@ -2277,6 +2319,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
             disableMonitor: true,
             text: translate('block.threadVars'),
             arguments: {
+              THREAD: { type: ArgumentType.STRING, defaultValue: '' },
             }
           },
           // 线程的所有函数
@@ -2286,6 +2329,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
             disableMonitor: true,
             text: translate('block.threadFuncs'),
             arguments: {
+              THREAD: { type: ArgumentType.STRING, defaultValue: '' },
             }
           },
           '---',
@@ -2297,6 +2341,19 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
             arguments: {
               CODE: { type: ArgumentType.STRING, defaultValue: '(print "hello")' },
               VARS: { type: ArgumentType.STRING, defaultValue: '{}' },
+              THREAD: { type: ArgumentType.STRING, defaultValue: '' },
+              ASYNC: { type: ArgumentType.STRING, menu: 'asyncMenu', defaultValue: 'sync' },
+            }
+          },
+          // 运行文件（从 Gandi 文件系统选解释器文件，语义同运行代码）
+          {
+            opcode: 'runFile',
+            blockType: BlockType.COMMAND,
+            text: translate('block.runFile'),
+            arguments: {
+              FILE: { type: ArgumentType.STRING, menu: 'albFileMenu' },
+              VARS: { type: ArgumentType.STRING, defaultValue: '{}' },
+              THREAD: { type: ArgumentType.STRING, defaultValue: '' },
               ASYNC: { type: ArgumentType.STRING, menu: 'asyncMenu', defaultValue: 'sync' },
             }
           },
@@ -2309,6 +2366,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
             arguments: {
               EXPR: { type: ArgumentType.STRING, defaultValue: '(+ 1 2)' },
               VARS: { type: ArgumentType.STRING, defaultValue: '{}' },
+              THREAD: { type: ArgumentType.STRING, defaultValue: '' },
             }
           },
           '---',
@@ -2502,6 +2560,53 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
               NAME: { type: ArgumentType.STRING, defaultValue: 'myModule' },
             }
           },
+          // 设置函数宏式调用（同 setFuncLazy，同步范围含模块内的 vFn；文本加（模块）前缀区分）
+          {
+            opcode: 'moduleFuncLazy',
+            blockType: BlockType.COMMAND,
+            text: translate('block.moduleFuncLazy'),
+            arguments: {
+              FUNC: { type: ArgumentType.STRING, defaultValue: 'myFunc' },
+              ENABLE: { type: ArgumentType.STRING, menu: 'lazyMenu', defaultValue: 'yes' },
+            }
+          },
+          // 在模块环境内运行代码（可定义函数/变量、(export …) 声明导出清单）
+          {
+            opcode: 'runModuleCode',
+            blockType: BlockType.COMMAND,
+            text: translate('block.runModuleCode'),
+            arguments: {
+              NAME: { type: ArgumentType.STRING, defaultValue: 'myModule' },
+              CODE: { type: ArgumentType.STRING, defaultValue: '(export myFunc)' },
+            }
+          },
+          // 注册模块=积木版导入：把模块绑定复制进主解释器+所有线程（等效 use）；前缀非空时绑定为 前缀.名字（等效 use :as）
+          {
+            opcode: 'registerModule',
+            blockType: BlockType.COMMAND,
+            text: translate('block.registerModule'),
+            arguments: {
+              NAME: { type: ArgumentType.STRING, defaultValue: 'myModule' },
+              PREFIX: { type: ArgumentType.STRING, defaultValue: '' },
+            }
+          },
+          // 模块查询：所有模块名 / 模块内所有函数名（JSON 数组）
+          {
+            opcode: 'allModules',
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
+            text: translate('block.allModules'),
+            arguments: {}
+          },
+          {
+            opcode: 'moduleFuncs',
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
+            text: translate('block.moduleFuncs'),
+            arguments: {
+              NAME: { type: ArgumentType.STRING, defaultValue: 'myModule' },
+            }
+          },
           '---',
           {
             blockType: BlockType.LABEL,
@@ -2532,6 +2637,16 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
               joinCh: (i) => (i === 0 ? '' : i % 2 === 1 ? ':' : ','),
               paramsIncrement: 2,
               defaultValues: (i) => (i % 2 === 0 ? '键' + (Math.floor(i / 2) + 1) : '值'),
+            }
+          },
+          // 获取文件内容（任意类型，从 Gandi 文件系统读取文本）
+          {
+            opcode: 'fileContent',
+            blockType: BlockType.REPORTER,
+            disableMonitor: true,
+            text: translate('block.fileContent'),
+            arguments: {
+              FILE: { type: ArgumentType.STRING, menu: 'anyFileMenu' },
             }
           },
         ],
@@ -2581,6 +2696,15 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
               { text: translate('menu.moduleVar.var'), value: 'var' },
               { text: translate('menu.moduleVar.const'), value: 'const' },
             ]
+          },
+          // 文件菜单：动态方法枚举 Gandi 文件（同更好的弹窗 popupFileMenu 模式）
+          albFileMenu: {
+            acceptReporters: true,
+            items: '_getAlbFileList'
+          },
+          anyFileMenu: {
+            acceptReporters: true,
+            items: '_getAnyFileList'
           },
         }
       };
@@ -2656,28 +2780,57 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
         if (!Array.isArray(paramNames)) paramNames = [];
       } catch (e) { paramNames = []; }
       debugLog('注册ALB函数 FUNC=' + funcName + ' paramNames=' + fmt(paramNames) + ' code=' + code);
-      if (!_definedFunctions[funcName]) _definedFunctions[funcName] = {};
-      _definedFunctions[funcName].paramNames = paramNames;
-      _definedFunctions[funcName].code = code; // 有code→_callFunc同步执行ALB代码
-      _definedFunctions[funcName].hasReturn = true;
       const dyn = getDynamicArgs(args);
       const moduleName = dyn.length ? Cast.toString(dyn[0]).trim() : '';
-      if (moduleName) { this._registerToModule(moduleName, funcName); return; }
+      // 模块函数的元信息按模块隔离（模块名::函数名），同名函数跨模块互不覆盖
+      const metaKey = moduleName ? moduleName + '::' + funcName : funcName;
+      if (!_definedFunctions[metaKey]) _definedFunctions[metaKey] = {};
+      _definedFunctions[metaKey].paramNames = paramNames;
+      _definedFunctions[metaKey].code = code; // 有code→同步执行ALB代码（模块函数在模块环境执行）
+      _definedFunctions[metaKey].hasReturn = true;
+      if (moduleName) { this._registerToModule(moduleName, funcName, metaKey); return; }
       _moduleFuncs.delete(funcName);
       this._setFuncEverywhere(funcName, (...callArgs) => this._callFunc(funcName, callArgs));
       debugLog('已注册ALB函数 ' + funcName + '（调用时同步执行代码）');
     }
 
     // ========== 注册函数到模块：构建 vFn 存模块环境，移除全局绑定（需先 use/import/require 导入才能调用） ==========
-    _registerToModule(moduleName, funcName) {
+    // metaKey：代码函数用 模块名::函数名（按模块隔离）；帽子函数用全局函数名（帽子脚本按名匹配，返回值捕获也是全局）
+    _registerToModule(moduleName, funcName, metaKey) {
       this._alb.createModule(moduleName);
+      const key = metaKey || funcName;
+      const self = this;
+      const modRef = this._alb.getModule(moduleName); // 捕获模块引用：删除模块后已导入的函数仍可执行
       const fnVal = ALBInternal.vFn(ALBInternal.makeFunc({
         name: funcName, isNative: true,
-        native: (a) => this._alb._toAlb(this._callFunc(funcName, a.map(ALBInternal.albToJs))),
+        native: (a) => {
+          const m = _definedFunctions[key] || {};
+          if (m.code !== undefined) {
+            // 代码函数：在模块环境执行，模块变量/常量无需导入即可见；参数直接注入子环境
+            try {
+              let mod;
+              try { mod = self._alb.getModule(moduleName); } catch (err) { mod = modRef; }
+              mod.env.parent = self._alb.env;
+              mod.env.dialect = self._alb.dialect;
+              const local = new ALBInternal.Env(mod.env);
+              const pNames = m.paramNames || [];
+              for (let i = 0; i < pNames.length; i++) local.setLocal(pNames[i], i < a.length ? a[i] : ALBInternal.NIL);
+              const result = self._alb.evalIn(m.code, local);
+              if (self._alb.output && self._alb.output.length) self._alb.output.forEach(l => logToConsole(l));
+              return self._alb._toAlb(result);
+            } catch (e) {
+              if (_errorMode === 'report') logToConsole(funcName + ' 执行出错: ' + e.message, 'warn');
+              return ALBInternal.NIL;
+            }
+          }
+          // 帽子函数：仍走全局 meta（_watchHatThreads 按帽子函数名捕获返回值）
+          return self._alb._toAlb(self._callFunc(funcName, a.map(ALBInternal.albToJs)));
+        },
       }));
-      if (_definedFunctions[funcName] && _definedFunctions[funcName].lazyArgs) fnVal.fn.lazyArgs = true;
+      const meta = _definedFunctions[key];
+      if (meta && meta.lazyArgs) fnVal.fn.lazyArgs = true;
       this._alb.moduleSetFunc(moduleName, funcName, fnVal);
-      _moduleFuncs.add(funcName); // 帽子预注册跳过模块内函数
+      _moduleFuncs.set(funcName, moduleName); // 帽子预注册跳过模块内函数
       this._alb.deleteVar(funcName);
       for (const tid in this._threads) { try { this._threads[tid].deleteVar(funcName); } catch (e) {} }
       debugLog('已注册 ' + funcName + ' 到模块 ' + moduleName + '（全局绑定已移除）');
@@ -2735,22 +2888,88 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     deleteModule(args) {
       const name = Cast.toString(args.NAME).trim();
       this._alb.deleteModule(name);
+      // 清理本模块的注册标记，同名函数可重新全局注册；元信息保留，已导入的函数仍可执行
+      for (const [fn, mn] of _moduleFuncs) { if (mn === name) _moduleFuncs.delete(fn); }
       debugLog('删除模块 ' + name + '（已导入的绑定不受影响）');
+    }
+
+    // ========== 模块内设置函数宏式调用（与 setFuncLazy 一致，同步范围已含模块） ==========
+    moduleFuncLazy(args) {
+      this.setFuncLazy(args);
+    }
+
+    // ========== 在模块环境内运行代码：定义留在模块内，可 (export …) 声明导出清单 ==========
+    runModuleCode(args) {
+      this._stopped = false;
+      const name = Cast.toString(args.NAME).trim();
+      const code = Cast.toString(args.CODE);
+      try {
+        if (!name) throw new Error('模块名不能为空');
+        this._alb.createModule(name);
+        const mod = this._alb.getModule(name);
+        // 模块环境挂到主环境之下：可读内置/全局变量，let/define/export 留在模块；
+        // 父链保留，模块内定义的函数导入后调用时仍能访问内置函数
+        mod.env.parent = this._alb.env;
+        mod.env.dialect = this._alb.dialect;
+        const result = this._alb.evalIn(code, mod.env);
+        if (this._alb.output && this._alb.output.length) this._alb.output.forEach(l => logToConsole(l));
+        debugLog('模块 ' + name + ' 运行代码 结果=' + fmt(result));
+      } catch (e) { if (_errorMode === 'report') logToConsole('模块运行代码出错: ' + e.message, 'warn'); }
+    }
+
+    // ========== 注册模块（积木版导入）：把模块绑定复制进主解释器+所有线程，新线程自动继承；前缀非空时绑定为 前缀.名字 ==========
+    registerModule(args) {
+      const name = Cast.toString(args.NAME).trim();
+      const prefix = Cast.toString(args.PREFIX).trim();
+      try {
+        if (!name) throw new Error('模块名不能为空');
+        this._alb.useModule(name, prefix);
+        for (const tid in this._threads) { try { this._threads[tid].useModule(name, prefix); } catch (e) {} }
+        debugLog('注册模块 ' + name + (prefix ? ' 前缀=' + prefix : '') + '（已导入主解释器+所有线程）');
+      } catch (e) { if (_errorMode === 'report') logToConsole('注册模块出错: ' + e.message, 'warn'); }
+    }
+
+    // ========== 模块查询：所有模块名 / 模块内所有函数名（JSON 数组，同 threadVars/threadFuncs 风格） ==========
+    allModules() {
+      return JSON.stringify(this._alb.moduleNames());
+    }
+
+    moduleFuncs(args) {
+      const name = Cast.toString(args.NAME).trim();
+      try {
+        const mod = this._alb.getModule(name);
+        const names = [];
+        for (const [fn, val] of mod.env.vars) { if (val && val.k === 'fn') names.push(fn); }
+        return JSON.stringify(names);
+      } catch (e) { return '[]'; }
     }
 
     // ========== 设置函数参数不计算（类似宏）：调用时实参不求值，以代码文本传入函数体 ==========
     setFuncLazy(args) {
       const funcName = Cast.toString(args.FUNC);
-      if (!_definedFunctions[funcName]) {
+      const on = Cast.toString(args.ENABLE) !== 'no';
+      // 全局 meta 与按模块隔离的 meta（模块名::函数名）都同步，任一存在即可设置
+      let found = false;
+      if (_definedFunctions[funcName]) { _definedFunctions[funcName].lazyArgs = on; found = true; }
+      for (const key of Object.keys(_definedFunctions)) {
+        if (key.endsWith('::' + funcName)) { _definedFunctions[key].lazyArgs = on; found = true; }
+      }
+      if (!found) {
         if (_errorMode === 'report') logToConsole('函数未注册: ' + funcName, 'warn');
         return;
       }
-      const on = Cast.toString(args.ENABLE) !== 'no';
-      _definedFunctions[funcName].lazyArgs = on;
-      // 同步到主解释器与所有线程里已注册的 vFn；之后再注册时 _setFuncEverywhere 会读此标记
+      // 同步到主解释器、所有线程与所有模块里已注册的 vFn；之后再注册时 _setFuncEverywhere/_registerToModule 会读此标记
       this._markLazy(this._alb, funcName, on);
       for (const tid in this._threads) this._markLazy(this._threads[tid], funcName, on);
+      this._markLazyInModules(funcName, on);
       debugLog('已设置 ' + funcName + ' 参数不计算=' + on);
+    }
+
+    // 同步 lazyArgs 标记到所有模块里的同名 vFn
+    _markLazyInModules(name, on = true) {
+      for (const mn of this._alb.moduleNames()) {
+        try { const v = this._alb.getModule(mn).env.vars.get(name); if (v && v.k === 'fn') v.fn.lazyArgs = !!on; } catch (e) {}
+      }
     }
 
     // ========== 返回值（配合定义帽子：保留填入的原始内容，不做 Cast.toString；ALB 包装器解包后存入，停止脚本） ==========
@@ -2913,6 +3132,129 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     }
 
     // ========== 运行代码（等待完成/直接运行；帽子由runtime正常推进，等待用async轮询，可停止） ==========
+    // ========== Gandi 文件系统：注册五方言文件类型 + Monaco 高亮（参考更好的弹窗 _registerPopupFileType） ==========
+    _registerFileTypes() {
+      try {
+        const assetTypes = runtime && runtime.gandi && runtime.gandi._supportedAssetTypes;
+        if (assetTypes) {
+          for (const ft of FILE_FORMATS) {
+            if (assetTypes.findIndex(t => t.runtimeFormat === ft.format) === -1) {
+              assetTypes.push({ contentType: 'text/plain', name: ft.name, runtimeFormat: ft.format, immutable: false });
+            }
+          }
+          debugLog('已注册文件类型 ' + FILE_FORMATS.map(f => '.' + f.format).join(' '));
+        }
+      } catch (e) { console.warn('[Lisp] 注册文件类型失败:', e); }
+      this._registerFileHighlight();
+    }
+
+    // Monaco 语法高亮：Lisp 系共用一套 tokenizer，类JS 用 JS 风格（参考更多文件.js registerMonacoLanguages）
+    _registerFileHighlight() {
+      try {
+        if (typeof monaco === 'undefined') return;
+        const lispTokens = {
+          tokenizer: {
+            root: [
+              [/;.*$/, 'comment'],
+              [/"(?:[^"\\]|\\.)*"/, 'string'],
+              [/`(?:[^`\\]|\\.)*`/, 'string'],
+              [/#\[[^\]]*\]/, 'number'],
+              [/\b\d+\.?\d*\b/, 'number'],
+              [/'[\w-]+/, 'string.symbol'],
+              [/\b(let\*?|letrec|define|def|func|const|if|when|while|for-i|do|cond|set!?|quote|quasiquote|unquote(-splicing)?|export|use|import|struct|match|try|catch|finally|defmacro|lambda|defun|progn|setq|setf|use-package|require|&rest)\b/, 'keyword'],
+              [/[()]/, 'delimiter.parenthesis'],
+              [/[+\-*/%=<>!&|]+/, 'operator'],
+            ]
+          }
+        };
+        const jsTokens = {
+          tokenizer: {
+            root: [
+              [/\/\/.*$/, 'comment'],
+              [/\/\*/, 'comment', '@comment'],
+              [/"(?:[^"\\]|\\.)*"/, 'string'],
+              [/'(?:[^'\\]|\\.)*'/, 'string'],
+              [/\b\d+\.?\d*\b/, 'number'],
+              [/\b(let|const|var|function|if|else|for|while|return|break|continue|true|false|null|undefined|require|new|typeof)\b/, 'keyword'],
+              [/[{}()\[\]]/, 'delimiter.bracket'],
+              [/[+\-*/%=<>!&|.,;]+/, 'operator'],
+            ],
+            comment: [[/[^/*]+/, 'comment'], [/\*\//, 'comment', '@pop'], [/[/*]/, 'comment']]
+          }
+        };
+        for (const ft of FILE_FORMATS) {
+          const id = 'alb-' + ft.format;
+          try {
+            // 幂等：已注册过的语言跳过（扩展重复加载不重复注册）
+            const langs = typeof monaco.languages.getLanguages === 'function' ? monaco.languages.getLanguages() : [];
+            if (langs.some(l => l.id === id)) continue;
+            monaco.languages.register({ id, extensions: ft.exts, aliases: [ft.name], mimetypes: ['text/plain'] });
+            monaco.languages.setMonarchTokensProvider(id, ft.dialect === 'JSLike' ? jsTokens : lispTokens);
+          } catch (e) { /* 单个语言注册失败不影响其余 */ }
+        }
+      } catch (e) { console.warn('[Lisp] 注册语法高亮失败:', e); }
+    }
+
+    // 读 Gandi 文件文本内容（encodeDataURI → base64 解码，兼容 UTF-8；失败时兜底 content.data.content）
+    _readGandiFileText(fileName) {
+      try {
+        const content = runtime && typeof runtime.getGandiAssetContent === 'function' ? runtime.getGandiAssetContent(fileName) : null;
+        if (!content) return null;
+        try {
+          const dataUri = content.encodeDataURI();
+          const base64 = dataUri.split(',')[1];
+          return decodeURIComponent(escape(atob(base64)));
+        } catch (e) {
+          if (content.data && content.data.content) return content.data.content;
+          return null;
+        }
+      } catch (e) { return null; }
+    }
+
+    // 文件菜单：所有解释器文件（.alb/.scm/.rkt/.lisp/.cl/.aljs）
+    _getAlbFileList() {
+      try {
+        const files = runtime && typeof runtime.getGandiAssetsFileList === 'function' ? runtime.getGandiAssetsFileList(FILE_FORMATS.map(f => f.format)) : null;
+        const exts = FILE_FORMATS.reduce((acc, f) => acc.concat(f.exts), []);
+        const filtered = (files || []).filter(f => f.fullName && exts.some(e => f.fullName.toLowerCase().endsWith(e)));
+        if (!filtered.length) return [{ text: translate('file.noAlbFile'), value: '' }];
+        return filtered.map(f => ({ text: '📄 ' + f.fullName, value: f.fullName }));
+      } catch (e) { return [{ text: translate('file.noAlbFile'), value: '' }]; }
+    }
+
+    // 文件菜单：任意类型（无参枚举失败时兜底按全部已注册类型枚举）
+    _getAnyFileList() {
+      try {
+        if (!runtime || typeof runtime.getGandiAssetsFileList !== 'function') return [{ text: translate('file.noFile'), value: '' }];
+        let files = runtime.getGandiAssetsFileList();
+        if (!files || !files.length) {
+          const types = (runtime.gandi && runtime.gandi._supportedAssetTypes) || [];
+          files = runtime.getGandiAssetsFileList(types.map(t => t.runtimeFormat));
+        }
+        if (!files || !files.length) return [{ text: translate('file.noFile'), value: '' }];
+        return files.map(f => ({ text: '📄 ' + f.fullName, value: f.fullName }));
+      } catch (e) { return [{ text: translate('file.noFile'), value: '' }]; }
+    }
+
+    // ========== 运行文件：读 Gandi 文件内容后交给 runCode（变量/线程/异步语义完全一致） ==========
+    async runFile(args, util) {
+      const fileName = Cast.toString(args.FILE);
+      if (!fileName) { if (_errorMode === 'report') logToConsole('未选择文件', 'warn'); return; }
+      const code = this._readGandiFileText(fileName);
+      if (code === null) { if (_errorMode === 'report') logToConsole('文件读取失败: ' + fileName, 'warn'); return; }
+      debugLog('运行文件 ' + fileName + ' 长度=' + code.length);
+      return this.runCode(Object.assign({}, args, { CODE: code }), util);
+    }
+
+    // ========== 获取文件内容（任意类型，工具组） ==========
+    fileContent(args) {
+      const fileName = Cast.toString(args.FILE);
+      if (!fileName) return '';
+      const text = this._readGandiFileText(fileName);
+      if (text === null) { if (_errorMode === 'report') logToConsole('文件读取失败: ' + fileName, 'warn'); return ''; }
+      return text;
+    }
+
     async runCode(args, util) {
       this._stopped = false; // 用户主动执行，清除停止标志
       this._syncHatFunctions();

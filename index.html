@@ -131,7 +131,8 @@
       <div class="card"><div class="ico">✨</div><h3>字符串插值</h3><p>反引号 <code>`hi ${name}</code> 插值与 heredoc 多行文本，表达更自然。</p></div>
       <div class="card"><div class="ico">🛠️</div><h3>ALB 值构造积木</h3><p>数字/字符串/符号/列表/字典/向量/<strong>函数 lambda</strong>/结构体/空值，补齐全部 Lisp 类型；点击积木即看 HTML 预览，嵌入返回值把真实对象传给 Lisp。</p></div>
       <div class="card"><div class="ico">➕</div><h3>可扩展工具积木</h3><p>创建列表 / 创建字典，点 +/− 动态增减参数项，返回普通 JS 数组/对象；兼容 SafeObject 等包装输入，print 输出直达 Gandi 控制台。</p></div>
-      <div class="card"><div class="ico">📦</div><h3>函数模块化</h3><p>注册函数可展开「到模块」参数（最多1），函数进模块不占全局；use / import / use-package / require 四方言导入，另有创建/拷贝/变量常量/删除模块积木，模块表全线程共享。</p></div>
+      <div class="card"><div class="ico">📦</div><h3>函数模块化</h3><p>注册函数可展开「到模块」参数（最多1），函数进模块不占全局；use / import / use-package / require 四方言导入，支持 :as 前缀避免同名覆盖；另有创建/拷贝/变量常量/删除/在模块运行代码/注册模块/模块查询积木，代码函数在模块环境执行，模块表全线程共享。</p></div>
+      <div class="card"><div class="ico">📁</div><h3>Gandi 文件支持</h3><p>注册五种解释器文件类型（.alb / .scm / .rkt / .lisp / .aljs）并带 Monaco 语法高亮；「运行文件」从动态文件菜单选文件执行，变量/线程/异步语义同「运行」；「获取文件的内容」可读任意类型文件。</p></div>
     </div>
   </div>
 </section>
@@ -165,7 +166,7 @@
 
 <section id="blocks">
   <div class="wrap">
-    <h2 class="sec-title">34 个积木</h2>
+    <h2 class="sec-title">41 个积木</h2>
     <p class="sec-sub">基础 / 高级 / 解释器 / 模块 / 工具五组：定义、运行、查询、配置、值构造、方言选择、函数模块化，一应俱全。<a href="docs.html#blocks">查看逐个说明 →</a></p>
     <div class="chips">
       <span class="chip">定义 [FUNC] 参数 [PARAMS] 线程 [THREAD]</span>
@@ -173,6 +174,7 @@
       <span class="chip">注册函数 … 代码 [CODE]</span>
       <span class="chip">设置函数 … 类似宏 [是▾]</span>
       <span class="chip">运行 [CODE] … [ASYNC]</span>
+      <span class="chip">运行文件 [FILE▾] … [ASYNC]</span>
       <span class="chip">表达式 [EXPR] 附带变量 [VARS] 线程 [THREAD]</span>
       <span class="chip">返回值 [VALUE]</span>
       <span class="chip">创建线程</span>
@@ -200,8 +202,14 @@
       <span class="chip">拷贝模块 [SRC] 的函数 [FUNC] 到模块 [DST]</span>
       <span class="chip">模块 [MODULE] 创建 [变量▾] [NAME] 值为 [VALUE]</span>
       <span class="chip">删除模块 [NAME]</span>
+      <span class="chip">（模块）设置函数 … 类似宏 [是▾]</span>
+      <span class="chip">在模块 [NAME] 运行代码 [CODE]</span>
+      <span class="chip">注册模块 [NAME] 前缀 [PREFIX]</span>
+      <span class="chip">所有模块</span>
+      <span class="chip">模块 [NAME] 的所有函数</span>
       <span class="chip">创建列表 …（可扩展）</span>
       <span class="chip">创建字典 …（可扩展）</span>
+      <span class="chip">获取文件 [FILE▾] 的内容</span>
     </div>
   </div>
 </section>
