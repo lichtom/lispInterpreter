@@ -90,7 +90,7 @@
 <main>
   <h1>Lisp 解释器扩展 · 详细文档</h1>
   <p class="lead">在 Scratch 积木中书写并运行 Lisp 代码。本文档涵盖语言语法、特殊形式、内置函数、全部积木及其工作机制。</p>
-  <p class="toc-top">扩展 ID：<code>lispInterpreter</code> · 内核：ALB.js · 平台：CCW 系 Scratch 改版</p>
+  <p class="toc-top">扩展 ID：<code>lispInterpreter</code> · 内核：ALB.js · 平台：CCW 系 Scratch 改版 · <a href="https://lichtom.github.io/ALB/docs.html" target="_blank" rel="noopener">语法详解</a></p>
 
   <h2 id="overview">概述</h2>
   <p>本扩展把一个完整的 Lisp 解释器（ALB 内核）嵌入 Scratch。你可以：</p>
@@ -114,6 +114,7 @@
   <div class="warn">加载自定义扩展需要先登录账号。</div>
 
   <h2 id="syntax">语法基础</h2>
+  <p>ALB 内核的完整语法详解见 <a href="https://lichtom.github.io/ALB/docs.html" target="_blank" rel="noopener">ALB 语法详解文档</a>，本节为常用内容摘录。</p>
   <h3>表达式与求值</h3>
   <p>Lisp 代码由表达式组成。原子（数字、字符串、符号）求值为自身或环境绑定；列表 <code>(head ...)</code> 中 <code>head</code> 是特殊形式名或函数，其余为参数。</p>
   <pre><code>(+ 1 2)            ; =&gt; 3
@@ -582,7 +583,7 @@ fold((a, b) =&gt; a + b, [1, 2, 3], 0)  // =&gt; 6</code></pre>
     <tr><td><code>拷贝模块 [SRC] 的函数 [FUNC] 到模块 [DST]</code></td><td>命令</td><td>模块间复制函数（目标模块自动创建）</td></tr>
     <tr><td><code>模块 [MODULE] 创建 [变量/常量] [NAME] 值为 [VALUE]</code></td><td>命令</td><td>值按 JSON 解析（非法 JSON 按字符串），可嵌入高级组积木；常量导入后不可修改</td></tr>
     <tr><td><code>删除模块 [NAME]</code></td><td>命令</td><td>删除模块（已导入的绑定不受影响），同步清理注册标记，同名函数可重新全局注册</td></tr>
-    <tr><td><code>（模块）设置函数 [FUNC] …类似宏 [ENABLE]</code></td><td>命令</td><td>同基础组的宏式开关，同步范围含所有模块里的同名函数</td></tr>
+    <tr><td><code>设置模块 [MODULE] 的函数 [FUNC] …类似宏 [ENABLE]</code></td><td>命令</td><td>宏式开关，需指定函数所在模块名，<strong>只影响该模块内的函数</strong>（不动全局与其他模块）；已导入的绑定同步生效；模块/函数不存在按报错模式 warn</td></tr>
     <tr><td><code>在模块 [NAME] 运行代码 [CODE]</code></td><td>命令</td><td>在模块环境内执行代码：<code>let</code>/<code>define</code>/<code>export</code> 留在模块内，可读内置函数与全局变量；方言随当前解释器（类JS 下写 JS 语法）</td></tr>
     <tr><td><code>注册模块 [NAME] 前缀 [PREFIX]</code></td><td>命令</td><td>积木版导入：把模块绑定复制进主解释器+所有线程（等效 <code>use</code>），新线程自动继承；前缀非空时绑定为 <code>前缀.名字</code>（等效 <code>:as</code>）</td></tr>
     <tr><td><code>所有模块</code></td><td>报告</td><td>全部模块名的 JSON 数组（同「线程的所有变量」风格）</td></tr>
@@ -594,7 +595,7 @@ fold((a, b) =&gt; a + b, [1, 2, 3], 0)  // =&gt; 6</code></pre>
   <img class="block-img" src="images/copyModelFuncToOtherModel.svg" alt="拷贝模块 [myModule] 的函数 [myFunc] 到模块 [otherModule]">
   <img class="block-img" src="images/moduleCreateVarOrConst.svg" alt="模块 [myModule] 创建 [变量] [x] 值为 [0]">
   <img class="block-img" src="images/deleteModule.svg" alt="删除模块 [myModule]">
-  <img class="block-img" src="images/moduleFuncLazy.svg" alt="（模块）设置函数 [myFunc] 调用时参数返回代码文本而不计算（类似宏）[是]">
+  <img class="block-img" src="images/moduleFuncLazy.svg" alt="设置模块 [myModule] 的函数 [myFunc] 调用时参数返回代码文本而不计算（类似宏）[是]">
   <img class="block-img" src="images/runModuleCode.svg" alt="在模块 [myModule] 运行代码 [(export myFunc)]">
   <img class="block-img" src="images/registerModule.svg" alt="注册模块 [myModule] 前缀 []">
   <img class="block-img" src="images/allModules.svg" alt="所有模块">
