@@ -1674,8 +1674,8 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.makeStruct': '结构体 [TYPE] 字段 [FIELDS]',
     'block.makeNil': '空值',
     'label.interpreter': '解释器',
-    'block.setInterpreter': '设置解释器为 [TYPE]',
-    'block.getInterpreterId': '获取当前解释器ID',
+    'block.setInterpreter': '设置解释器为 [TYPE] 线程 [THREAD]',
+    'block.getInterpreterId': '获取当前解释器ID 线程 [THREAD]',
     'label.modules': '模块',
     'block.createModule': '创建模块 [NAME]',
     'block.copyFuncToModule': '拷贝函数 [FUNC] 到模块 [MODULE]',
@@ -1742,8 +1742,8 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
     'block.makeStruct': 'struct [TYPE] fields [FIELDS]',
     'block.makeNil': 'nil',
     'label.interpreter': 'Interpreter',
-    'block.setInterpreter': 'set interpreter to [TYPE]',
-    'block.getInterpreterId': 'current interpreter ID',
+    'block.setInterpreter': 'set interpreter to [TYPE] thread [THREAD]',
+    'block.getInterpreterId': 'current interpreter ID thread [THREAD]',
     'label.modules': 'Modules',
     'block.createModule': 'create module [NAME]',
     'block.copyFuncToModule': 'copy function [FUNC] to module [MODULE]',
@@ -2522,7 +2522,7 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
             blockType: BlockType.LABEL,
             text: translate('label.interpreter'),
           },
-          // 解释器：方言选择（菜单不可放入积木）+ 当前 ID 查询
+          // 解释器：方言选择（菜单不可放入积木）+ 当前 ID 查询；THREAD 留空作用于主解释器，填线程 ID 则单独设置/查询该线程
           {
             opcode: 'setInterpreter',
             blockType: BlockType.COMMAND,
@@ -2534,7 +2534,6 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
           {
             opcode: 'getInterpreterId',
             blockType: BlockType.REPORTER,
-            disableMonitor: true,
             text: translate('block.getInterpreterId'),
             arguments: {}
           },
@@ -3119,6 +3118,15 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
         if (_errorMode === 'report') logToConsole('未知解释器类型: ' + id, 'warn');
         return;
       }
+      const threadId = Cast.toString(args.THREAD).trim();
+      if (threadId) {
+        // 单独设置指定线程的方言（不存在则自动创建，与其他 THREAD 积木一致），不动主解释器与其他线程
+        const alb = this._getThread(threadId);
+        alb.setDialect(id);
+        alb.env.setLocal('*interpreter*', ALBInternal.vStr(id));
+        debugLog('线程 ' + threadId + ' 方言设为 ' + id);
+        return;
+      }
       this._interpreterId = id;
       this._alb.setDialect(id); // 安装方言兼容层（语法改写+常用绑定），旧方言绑定自动清理
       this._alb.env.setLocal('*interpreter*', ALBInternal.vStr(id));
@@ -3128,7 +3136,12 @@ const ALBInternal = { valStr: c, albToJs: d, jsToAlb: e, Env: f, Parser: g, make
       }
     }
 
-    getInterpreterId() {
+    getInterpreterId(args) {
+      const threadId = Cast.toString(args.THREAD).trim();
+      if (threadId) {
+        const alb = this._threads[threadId];
+        return alb ? (alb.dialect || 'Normal') : ''; // 查询不自动创建线程，不存在返回空串
+      }
       return this._interpreterId;
     }
 

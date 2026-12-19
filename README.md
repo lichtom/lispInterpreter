@@ -21,7 +21,7 @@
 - **ALB 值构造积木（高级组）**：数字 / 字符串 / 符号 / 列表 / 字典 / 向量 / **函数 lambda** / 结构体 / 空值，补齐全部 Lisp 值类型；返回包装对象，点击有 HTML 预览，嵌入「返回值」/「附带变量」即把真实对象传给 Lisp。
 - **可扩展工具积木（工具组）**：`创建列表` / `创建字典` 点 +/− 动态增减参数项，返回普通 JS 数组/对象；`获取文件 [FILE] 的内容` 把 Gandi 项目里任意文件读为文本。
 - **Gandi 文件支持**：加载时注册五种解释器文件类型（Normal `.alb`、Scheme `.scm`、Racket `.rkt`、CommonLisp `.lisp`/`.cl`、类JS `.aljs`，避开 `.js` 冲突）并带 Monaco 语法高亮；`运行文件 [FILE] 附带变量 [VARS] 线程 [THREAD] [ASYNC]` 从动态文件菜单选文件执行，语义与「运行」完全一致。
-- **解释器方言选择（解释器组）**：`设置解释器为 [Normal/Scheme/Racket/CommonLisp/类JS]` 下拉菜单（不可放入积木）与 `获取当前解释器ID`；Scheme / Racket / CommonLisp 在 ALB 内核上以兼容层实现（语法改写 + 常用绑定，如 `lambda`/`defun`/`mapcar`/`#t`）；类JS（ID `JSLike`）为 JS 子集语法前端：写 `let`/`function`/`for`/箭头函数，但没有 JS 标准库，函数全部来自 ALB 绑定（`print`/`len`/`fold` 等）；手写解释器不用 eval，无宿主访问/原型污染，内置递归深度、嵌套深度、循环累计预算与分配上限等 DoS 护栏（详见文档「安全沙箱」）；选择同步到 Lisp 变量 `*interpreter*`，新线程自动继承，切换时旧方言绑定自动清理。
+- **解释器方言选择（解释器组）**：`设置解释器为 [Normal/Scheme/Racket/CommonLisp/类JS] 线程 [THREAD]` 下拉菜单（不可放入积木）与 `获取当前解释器ID 线程 [THREAD]`，THREAD 留空作用于主解释器，填线程 ID 可单独设置/查询该线程（不同线程可用不同方言）；Scheme / Racket / CommonLisp 在 ALB 内核上以兼容层实现（语法改写 + 常用绑定，如 `lambda`/`defun`/`mapcar`/`#t`）；类JS（ID `JSLike`）为 JS 子集语法前端：写 `let`/`function`/`for`/箭头函数，但没有 JS 标准库，函数全部来自 ALB 绑定（`print`/`len`/`fold` 等）；手写解释器不用 eval，无宿主访问/原型污染，内置递归深度、嵌套深度、循环累计预算与分配上限等 DoS 护栏（详见文档「安全沙箱」）；选择同步到 Lisp 变量 `*interpreter*`，新线程自动继承，切换时旧方言绑定自动清理。
 - **输入兼容与控制台输出**：JSON 输入框兼容 SafeObject 等 String 包装类（自动递归解包）；`print` 与报错输出到 Gandi 控制台（logSystem）。
 
 ## 快速开始
@@ -87,8 +87,8 @@
 
 | 积木 | 类型 | 说明 |
 | --- | --- | --- |
-| `设置解释器为 [TYPE]` | 命令 | 菜单 Normal/Scheme/Racket/CommonLisp/类JS（JSLike），不可放入积木；Scheme/Racket/CommonLisp 启用兼容层（语法改写+常用绑定），类JS 改用 JS 子集语法（无 JS 标准库，函数来自 ALB 绑定）；同步 Lisp 变量 `*interpreter*` |
-| `获取当前解释器ID` | 报告 | 返回当前方言 ID，默认 Normal |
+| `设置解释器为 [TYPE] 线程 [THREAD]` | 命令 | 菜单 Normal/Scheme/Racket/CommonLisp/类JS（JSLike），不可放入积木；Scheme/Racket/CommonLisp 启用兼容层（语法改写+常用绑定），类JS 改用 JS 子集语法（无 JS 标准库，函数来自 ALB 绑定）；THREAD 留空作用于主解释器并同步所有线程，填线程 ID 则单独设置该线程（不存在自动创建）；同步 Lisp 变量 `*interpreter*` |
+| `获取当前解释器ID 线程 [THREAD]` | 报告 | THREAD 留空返回主解释器方言 ID（默认 Normal）；填线程 ID 返回该线程方言，不存在返回空串 |
 
 模块组（模块表全线程共享；导入语法：Normal `(use 名)`、Scheme/Racket `(import 名)`、CommonLisp `(use-package '名)`、类JS `require("名")`；均可带前缀：`:as 前缀` / require 第二参，绑定为 `前缀.名字`，类JS 为字典成员访问）：
 
